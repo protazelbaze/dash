@@ -212,6 +212,13 @@
   .spec .k { font-size: 12px; font-weight: 600; color: var(--muted); }
   .spec h3 { margin: 4px 0 10px; font-size: 18px; }
   .spec ul { margin: 0; padding-left: 20px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .spec .manque { margin: 14px 0 0; font-size: 13.5px; color: var(--muted); }
+  .intro { margin: 0; font-size: 13.5px; color: var(--muted); max-width: 80ch; }
+  .alerte { color: var(--err); font-weight: 600; }
+  .vue { display: flex; flex-direction: column; gap: 18px; }
+  .item details { width: 100%; }
+  .item details summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+  .item .log { margin-top: 6px; }
   .stale table.inv td, .stale .kpi .n, .stale .conv .n, .stale .m-val, .stale .stat .n { opacity: .55; }
 
   /* Fonctions DOCSIA reprises de la console */
@@ -356,26 +363,28 @@
     { id: "ensemble", couche: null, label: "Vue d'ensemble", views: [] },
     { id: "sources", couche: "source", label: "Sources", noun: "Sources", views: [
       { id: "inventaire", label: "Inventaire" },
-      { id: "acces", label: "Accès et propriétaires", spec: ["Qui détient l'accès, avec quel compte ou quelle clé", "Date d'expiration des accès", "Licence et conditions de réutilisation de chaque source"] },
-      { id: "doublons", label: "Doublons", spec: ["Sources qui alimentent plusieurs stocks", "Documents présents dans deux stocks", "Proposition de regroupement"] }
+      { id: "acces", label: "Accès et propriétaires" },
+      { id: "doublons", label: "Doublons" }
     ] },
     { id: "ingestion", couche: "ingestion", label: "Ingestion", noun: "Processus", views: [
       { id: "processus", label: "Processus" },
-      { id: "calendrier", label: "Calendrier", spec: ["Exécutions attendues et réalisées", "Écart entre le rythme attendu et le constaté", "Prochaine exécution prévue"] },
-      { id: "erreurs", label: "Erreurs", spec: ["Échecs des exécutions n8n, avec le message", "Relance depuis la console", "Historique par processus"] }
+      { id: "calendrier", label: "Calendrier" },
+      { id: "erreurs", label: "Erreurs" }
     ] },
     { id: "stocks", couche: "stock", label: "Stocks", noun: "Stocks", views: [
       { id: "collections", label: "Collections" },
-      { id: "fraicheur", label: "Fraîcheur", spec: ["Date du dernier texte intégré, par stock", "Alerte quand la fraîcheur dépasse le rythme attendu", "Version en vigueur des codes comparée à l'API"] },
-      { id: "volumes", label: "Volumes", spec: ["Nombre de documents et de passages par collection", "Évolution dans le temps", "Taille et coût de stockage"] }
+      { id: "fraicheur", label: "Fraîcheur" },
+      { id: "volumes", label: "Volumes", spec: ["Nombre de documents et de passages par collection", "Évolution dans le temps", "Taille et coût de stockage"],
+        manque: "Aucun volume n'est mesuré aujourd'hui. Il faut une table d'historique des mesures et une sonde qui compte les documents des collections Albert et de Paperless. Ce travail touche la base et le workflow n8n : il est proposé à part." }
     ] },
     { id: "restitution", couche: "restitution", label: "Restitution", noun: "Restitutions", views: [
       { id: "outils", label: "Chatbots et outils" },
-      { id: "qualite", label: "Qualité des réponses", spec: ["Questions de contrôle rejouées après chaque mise à jour", "Part des réponses qui citent un article", "Questions restées sans réponse"] }
+      { id: "qualite", label: "Qualité des réponses", spec: ["Questions de contrôle rejouées après chaque mise à jour", "Part des réponses qui citent un article", "Questions restées sans réponse"],
+        manque: "Il faut d'abord une liste de questions de contrôle avec les réponses attendues, et un workflow qui les rejoue. Rien de cela n'existe aujourd'hui." }
     ] },
     { id: "services", couche: "service", label: "Services", noun: "Services", views: [
       { id: "etat", label: "État" },
-      { id: "quotas", label: "Quotas", spec: ["Limites par minute (Albert, PISTE)", "Consommation du mois", "Alerte avant saturation"] }
+      { id: "quotas", label: "Quotas" }
     ] }
   ];
 
@@ -391,10 +400,11 @@
     pilotage: { label: "inventaire", lastOk: null, error: null, data: null },
     liens:    { label: "liens de l'inventaire", lastOk: null, error: null, data: null },
     log:      { label: "journal", lastOk: null, error: null, data: null },
+    erreurs:  { label: "erreurs du journal", lastOk: null, error: null, data: null },
     recolte:  { label: "récolte", lastOk: null, error: null, data: null },
     statut:   { label: "statut DOCSIA", lastOk: null, error: null, data: null }
   };
-  var MAIN = ["pilotage", "liens", "log", "recolte"];
+  var MAIN = ["pilotage", "liens", "log", "erreurs", "recolte"];
   var lastAllOk = null, lastAttempt = 0, inflight = false, timer = null;
   var statutAttempt = 0, statutTimer = null, statutInflight = false;
   var projet = localStorage.getItem(PROJET_KEY) || "tous";
@@ -482,6 +492,7 @@
     pilotage: function () { return getRows("/api/pilotage?order=couche.asc,id.asc"); },
     liens: function () { return getRows("/api/pilotage-liens"); },
     log: function () { return getRows("/api/log?order=ts.desc&limit=50"); },
+    erreurs: function () { return getRows("/api/log?status=eq.error&order=ts.desc&limit=200"); },
     recolte: function () { return getRows("/api/recolte"); },
     statut: async function () {
       var d = await getJson("/api/dash-status");
@@ -695,8 +706,208 @@
 
   function renderSpec(view) {
     return '<div class="spec"><div class="k">Fonctionnalités prévues dans ce bloc</div><h3>' + esc(view.label) + "</h3><ul>" +
-           view.spec.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul></div>";
+           view.spec.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul>" +
+           (view.manque ? '<p class="manque"><b>Ce qu\'il manque :</b> ' + esc(view.manque) + "</p>" : "") + "</div>";
   }
+
+  // ---------- Vues détaillées (phase 4) ----------
+  function dur(sec) {
+    sec = Math.abs(sec);
+    if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + " min";
+    if (sec < 172800) return Math.round(sec / 3600) + " h";
+    return Math.round(sec / 86400) + " j";
+  }
+  function intro(txt) { return '<p class="intro">' + esc(txt) + "</p>"; }
+  function aRenseigner() { return '<span class="sub">À renseigner</span>'; }
+  function tableau(cols, rows, vide) {
+    return '<div class="tbox"><table class="inv"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") +
+           "</tr></thead><tbody>" + rows.map(function (cells) {
+             return "<tr>" + cells.map(function (c, i) { return (i ? "<td>" : '<td class="nm">') + c + "</td>"; }).join("") + "</tr>";
+           }).join("") + "</tbody></table>" +
+           (rows.length ? "" : '<div class="placeholder" style="border:0">' + esc(vide || "Aucun élément pour ce filtre.") + "</div>") + "</div>";
+  }
+  function nomCell(e) { return esc(e.nom) + (e.note ? '<span class="sub">' + esc(e.note) + "</span>" : ""); }
+  function ageSec(e) {
+    if (e.age_secondes != null) return e.age_secondes;
+    return e.derniere_execution ? Math.floor((Date.now() - new Date(e.derniere_execution).getTime()) / 1000) : null;
+  }
+  function ofCouche(els, couche) { return els.filter(function (e) { return e.couche === couche && inFilter(e); }); }
+  function byId(els) { var m = {}; els.forEach(function (e) { m[e.id] = e; }); return m; }
+
+  // Ingestion > Calendrier : prochaine exécution attendue d'après le rythme.
+  function vueCalendrier(els) {
+    var rs = ofCouche(els, "ingestion").map(function (e) {
+      var a = ageSec(e), m = e.rythme_attendu_minutes, reste = null, rang;
+      if (!m) rang = 2;
+      else if (a == null) rang = 3;
+      else { reste = m * 60 - a; rang = reste < 0 ? 0 : 1; }
+      return { e: e, a: a, reste: reste, rang: rang };
+    });
+    rs.sort(function (x, y) { return x.rang - y.rang || (x.reste || 0) - (y.reste || 0) || x.e.id - y.e.id; });
+    var retard = rs.filter(function (x) { return x.rang === 0; }).length;
+    var rows = rs.map(function (x) {
+      var e = x.e, proch, ecart;
+      if (x.rang === 2) { proch = '<span class="sub">' + (attr(e, "rythme_libelle") ? "Pas de rythme chiffré" : "À la demande") + "</span>"; ecart = "-"; }
+      else if (x.rang === 3) { proch = '<span class="sub">Inconnue : aucune exécution connue</span>'; ecart = "-"; }
+      else {
+        var due = new Date(new Date(e.derniere_execution).getTime() + e.rythme_attendu_minutes * 60000);
+        proch = esc(fmtDate(due.toISOString())) + '<span class="sub">' + (x.reste < 0 ? "dépassée de " + dur(x.reste) : "dans " + dur(x.reste)) + "</span>";
+        var ratio = x.a / (e.rythme_attendu_minutes * 60);
+        ecart = ratio <= 1 ? "Dans le rythme" : '<span class="' + (ratio > 1.5 ? "alerte" : "") + '">' + ratio.toFixed(1).replace(".", ",") + " fois le rythme</span>";
+      }
+      return [nomCell(e), esc(projsOf(e)), esc(rythme(e)), lastCell(e), proch, ecart, badge(e.etat)];
+    });
+    return intro("Prochaine exécution attendue = dernière exécution + rythme attendu. " + retard + " processus " +
+                 (retard > 1 ? "ont dépassé leur" : "a dépassé son") + " échéance. La base ne garde que la dernière exécution de chaque processus : l'historique des exécutions réalisées n'est pas encore disponible.") +
+           tableau(["Processus", "Projet", "Rythme attendu", "Dernière exécution", "Prochaine attendue", "Écart au rythme", "État"], rows);
+  }
+
+  // Ingestion > Erreurs : éléments en erreur, puis erreurs du journal ops_log groupées.
+  function detailTxt(r) {
+    if (r.detail == null) return "";
+    return typeof r.detail === "object" ? (r.detail.message || JSON.stringify(r.detail)) : String(r.detail);
+  }
+  function vueErreurs(els) {
+    var LAY = {};
+    LAYERS.forEach(function (l) { if (l.couche) LAY[l.couche] = l; });
+    var enErreur = els.filter(function (e) { return inFilter(e) && e.etat === "erreur"; });
+    var h1 = enErreur.length ? enErreur.map(function (e) {
+      return '<div class="item">' + badge(e.etat) + '<div class="what"><div class="name">' + esc(e.nom) + '</div><div class="det">' +
+             esc(e.note || "Dernier contrôle en erreur") + (e.derniere_execution ? " · " + esc(fmtTs(e.derniere_execution)) : "") +
+             '</div></div><div class="where">' + esc(LAY[e.couche].label) + " · " + esc(projsOf(e)) + "</div></div>";
+    }).join("") : '<div class="item"><div class="det">Aucun élément en erreur pour ce filtre.</div></div>';
+
+    var rows = reads.erreurs.data, h2;
+    if (!rows) h2 = '<div class="item"><div class="det">' + (reads.erreurs.error ? "Journal indisponible." : "Lecture du journal en cours…") + "</div></div>";
+    else if (!rows.length) h2 = '<div class="item"><div class="det">Aucune erreur dans ops_log.</div></div>';
+    else {
+      var groupes = {}, ordre = [];
+      rows.forEach(function (r) {
+        var nom = r.detail && typeof r.detail === "object" && r.detail.element ? r.detail.element : "";
+        var k = (r.source || "?") + " · " + (r.action || "?") + (nom ? " · " + nom : "");
+        if (!groupes[k]) { groupes[k] = []; ordre.push(k); }
+        groupes[k].push(r);
+      });
+      h2 = ordre.map(function (k) {
+        var g = groupes[k], d = g[0];
+        var lignes = g.map(function (r) {
+          return '<div class="line err"><time>' + fmtTs(r.ts) + "</time><span>" + esc(detailTxt(r) || "sans détail") + "</span></div>";
+        }).join("");
+        return '<div class="item"><span class="badge st-erreur">' + g.length + '</span><div class="what"><div class="name">' + esc(k) +
+               '</div><div class="det">Dernière le ' + esc(fmtTs(d.ts)) + (detailTxt(d) ? " · " + esc(detailTxt(d)) : "") + "</div>" +
+               (g.length > 1 ? '<details><summary>Historique (' + g.length + ")</summary><div class=\"log\">" + lignes + "</div></details>" : "") +
+               "</div></div>";
+      }).join("");
+    }
+    var relance = (projet === "tous" || projet === "docsia")
+      ? " Pour relancer la récolte DOCSIA, utiliser « Relancer les échecs » dans Ingestion, Processus." : "";
+    return '<div><h4 class="sec">Éléments en erreur</h4><div class="list">' + h1 + "</div></div>" +
+           '<div><h4 class="sec">Erreurs du journal ops_log</h4>' +
+           intro("Les 200 dernières lignes au statut error, groupées par source, action et élément. Le journal n'est pas filtré par projet. Un workflow n8n qui échoue sans écrire dans ops_log n'apparaît pas ici." + relance) +
+           '<div class="list" style="margin-top:8px">' + h2 + "</div></div>";
+  }
+
+  // Stocks > Fraîcheur : âge de la dernière intégration rapporté au rythme attendu.
+  function vueFraicheur(els) {
+    var rs = ofCouche(els, "stock").map(function (e) {
+      var a = ageSec(e), m = e.rythme_attendu_minutes;
+      return { e: e, a: a, ratio: a != null && m ? a / (m * 60) : null };
+    });
+    rs.sort(function (x, y) {
+      var rx = x.ratio == null ? -1 : x.ratio, ry = y.ratio == null ? -1 : y.ratio;
+      return ry - rx || (y.a || 0) - (x.a || 0);
+    });
+    var trop = rs.filter(function (x) { return x.ratio != null && x.ratio > 1.5; }).length;
+    var rows = rs.map(function (x) {
+      var e = x.e, dep;
+      if (!e.rythme_attendu_minutes) dep = '<span class="sub">Pas de rythme attendu</span>';
+      else if (x.ratio == null) dep = '<span class="sub">Âge inconnu</span>';
+      else if (x.ratio <= 1) dep = "Dans le rythme";
+      else dep = '<span class="' + (x.ratio > 1.5 ? "alerte" : "") + '">' + x.ratio.toFixed(1).replace(".", ",") + " fois le rythme</span>";
+      return [nomCell(e), esc(projsOf(e)), lastCell(e), esc(rythme(e)), dep,
+              listOr(linkedNames(e.id, "actualise", "vers"), attr(e, "processus_libelle") || "Aucun processus"), badge(e.etat)];
+    });
+    return intro(trop + (trop > 1 ? " stocks dépassent 1,5 fois leur" : " stock dépasse 1,5 fois son") + " rythme attendu. La date est celle de la dernière intégration connue, saisie à la main tant qu'aucune sonde ne la mesure. La comparaison avec la version en vigueur côté API figure dans la note du stock quand elle est connue.") +
+           tableau(["Stock", "Projet", "Dernière intégration", "Rythme attendu", "Dépassement", "Mis à jour par", "État"], rows);
+  }
+
+  // Sources > Doublons : recouvrements visibles dans les liens de l'inventaire.
+  function vueDoublons(els) {
+    var idx = byId(els);
+    function groupe(type, cle, autre, coucheCle) {
+      var m = {};
+      liens().forEach(function (l) {
+        if (l.type !== type) return;
+        var e = idx[l[cle]];
+        if (!e || e.couche !== coucheCle || !inFilter(e)) return;
+        (m[l[cle]] = m[l[cle]] || []).push(l[autre + "_nom"]);
+      });
+      return Object.keys(m).filter(function (k) { return m[k].length > 1; }).map(function (k) { return [idx[k], m[k]]; });
+    }
+    var srcMulti = groupe("alimente", "de", "vers", "source");
+    var stockMulti = groupe("alimente", "vers", "de", "stock");
+    var stockPartage = groupe("interroge", "de", "vers", "stock");
+    function bloc(titre, texte, list, verbe) {
+      var body = list.length ? list.map(function (x) {
+        return '<div class="item"><div class="what"><div class="name">' + esc(x[0].nom) + '</div><div class="det">' + esc(verbe) + " " +
+               esc(x[1].join(", ")) + '</div></div><div class="where">' + esc(projsOf(x[0])) + "</div></div>";
+      }).join("") : '<div class="item"><div class="det">Aucun cas pour ce filtre.</div></div>';
+      return '<div><h4 class="sec">' + esc(titre) + "</h4>" + intro(texte) + '<div class="list" style="margin-top:8px">' + body + "</div></div>";
+    }
+    return bloc("Sources qui alimentent plusieurs stocks", "Le même contenu est stocké plusieurs fois : candidat au regroupement.", srcMulti, "Alimente") +
+           bloc("Stocks alimentés par plusieurs sources", "Vérifier que les sources ne se recouvrent pas.", stockMulti, "Alimenté par") +
+           bloc("Stocks interrogés par plusieurs restitutions", "Plusieurs outils lisent le même stock : piste de mutualisation.", stockPartage, "Interrogé par") +
+           '<div><h4 class="sec">Documents présents dans deux stocks</h4>' +
+           intro("Non mesurable aujourd'hui : il faudrait la liste des documents de chaque stock. Les recouvrements ci-dessus ne portent que sur les liens saisis dans l'inventaire.") + "</div>";
+  }
+
+  // Sources > Accès et propriétaires : attributs saisis dans pilotage.element.
+  function vueAcces(els) {
+    var rs = ofCouche(els, "source"), manque = 0, alertes = 0;
+    var rows = rs.map(function (e) {
+      var cells = ["acces", "proprietaire", "compte", "licence"].map(function (k) {
+        var v = attr(e, k);
+        if (!v) { manque++; return aRenseigner(); }
+        return esc(v);
+      });
+      var exp = attr(e, "expiration"), expCell;
+      if (!exp) expCell = '<span class="sub">Aucune connue</span>';
+      else {
+        var j = Math.floor((new Date(exp).getTime() - Date.now()) / 86400000);
+        if (isNaN(j)) expCell = esc(exp);
+        else {
+          var al = j < 30;
+          if (al) alertes++;
+          expCell = '<span class="' + (al ? "alerte" : "") + '">' + esc(fmtDate(exp)) + "</span>" +
+                    '<span class="sub">' + (j < 0 ? "expiré depuis " + (-j) + " j" : "dans " + j + " j") + "</span>";
+        }
+      }
+      return [nomCell(e), esc(projsOf(e)), cells[0], cells[1], cells[2], expCell, cells[3]];
+    });
+    return intro(manque + " informations à renseigner" + (alertes ? ", " + alertes + " accès expiré ou expirant sous 30 jours" : "") +
+                 ". Ces champs se saisissent dans la colonne attributs de pilotage.element (clés acces, proprietaire, compte, expiration au format AAAA-MM-JJ, licence). Ne jamais y mettre de clé ou de mot de passe : seulement le nom du compte ou du credential.") +
+           tableau(["Source", "Projet", "Accès", "Propriétaire", "Compte ou credential", "Expiration", "Licence et réutilisation"], rows);
+  }
+
+  // Services > Quotas : limites connues et refus pour quota relevés dans le journal.
+  var RE_QUOTA = /\b429\b|quota|rate.?limit|too many requests|limite/i;
+  function vueQuotas(els) {
+    var rs = ofCouche(els, "service"), depuis = Date.now() - 30 * 86400000;
+    var errs = (reads.erreurs.data || []).filter(function (r) { return new Date(r.ts).getTime() >= depuis && RE_QUOTA.test(detailTxt(r)); });
+    var rows = rs.map(function (e) {
+      var n = errs.filter(function (r) { return r.detail && typeof r.detail === "object" && String(r.detail.element_id) === String(e.id); }).length;
+      return [nomCell(e), esc(projsOf(e)), attr(e, "quota") ? esc(attr(e, "quota")) : aRenseigner(),
+              '<span class="sub">Non mesurée</span>', n ? '<span class="alerte">' + n + "</span>" : "0", badge(e.etat)];
+    });
+    return intro("La limite se saisit dans attributs.quota de l'élément (texte libre, par exemple « 50 requêtes par minute »). La consommation n'est pas mesurée : ni Albert ni PISTE ne sont interrogés sur ce point. La colonne refus compte, sur 30 jours, les erreurs de sonde du journal qui évoquent un quota (HTTP 429, rate limit)." +
+                 (reads.erreurs.error ? " Journal indisponible : décompte incomplet." : "")) +
+           tableau(["Service", "Projet", "Limite connue", "Consommation du mois", "Refus pour quota (30 j)", "État"], rows);
+  }
+
+  var VUES = {
+    calendrier: vueCalendrier, erreurs: vueErreurs, fraicheur: vueFraicheur,
+    doublons: vueDoublons, acces: vueAcces, quotas: vueQuotas
+  };
 
   function render() {
     var r = route();
@@ -711,6 +922,8 @@
       html = '<div class="placeholder">' + (reads.pilotage.error ? "Inventaire indisponible." : "Lecture de l'inventaire en cours…") + "</div>";
     } else if (!r.layer.couche) {
       html = renderOverview(els);
+    } else if (r.view && VUES[r.view.id]) {
+      html = '<div class="vue">' + VUES[r.view.id](els) + "</div>";
     } else if (r.view && r.view.spec) {
       html = renderSpec(r.view);
     } else {
@@ -720,10 +933,11 @@
     viewEl.classList.toggle("stale", !!(reads.pilotage.error || reads.liens.error));
 
     var docsiaVisible = projet === "tous" || projet === "docsia";
-    var isProc = r.layer.id === "ingestion" && r.view && !r.view.spec;
+    var isMain = r.view && r.view === r.layer.views[0];
+    var isProc = r.layer.id === "ingestion" && isMain;
     $("panel-docsia").hidden = !(isProc && docsiaVisible);
     $("panel-journal").hidden = !isProc;
-    $("panel-metabase").hidden = !(r.layer.id === "restitution" && r.view && !r.view.spec && docsiaVisible);
+    $("panel-metabase").hidden = !(r.layer.id === "restitution" && isMain && docsiaVisible);
 
     renderRecolte();
     renderLog();

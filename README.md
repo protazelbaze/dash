@@ -91,3 +91,26 @@ Credentials n8n nécessaires : « UBM Postgres (pilotage_writer) » (rôle `pilo
 base `ubm_datas`, hôte `ubm_postgres`), « n8n API (sonde pilotage) » (Header Auth,
 `X-N8N-API-KEY`), plus les existants « UBM Postgres (ops_writer) », « PISTE Légifrance UBM »
 et « Albert API Bearer Token ».
+
+## Vues détaillées (phase 4)
+
+Seule la page change : un `git pull` dans `/opt/stacks/dash` suffit. Aucun SQL, aucun redémarrage.
+
+| Vue | Données lues |
+|---|---|
+| Ingestion · Calendrier | `rythme_attendu_minutes` et `derniere_execution` des processus |
+| Ingestion · Erreurs | éléments à l'état erreur, et `/api/log?status=eq.error` (200 dernières lignes de ops_log) |
+| Stocks · Fraîcheur | âge de la dernière intégration rapporté au rythme attendu |
+| Sources · Doublons | liens `alimente` et `interroge` de l'inventaire |
+| Sources · Accès et propriétaires | clés de `attributs` : `acces`, `proprietaire`, `compte`, `expiration` (AAAA-MM-JJ), `licence` |
+| Services · Quotas | clé `attributs.quota`, et erreurs de sonde qui évoquent un quota (HTTP 429, rate limit) |
+
+Volumes et Qualité des réponses restent des cartes « Fonctionnalités prévues » : aucune donnée ne les alimente encore.
+
+Saisir un attribut sans toucher aux autres (jamais de clé ni de mot de passe, seulement le nom du compte) :
+
+```sql
+update pilotage.element
+set attributs = attributs || '{"proprietaire":"DSI UBM","expiration":"2027-06-30"}'
+where couche = 'source' and nom = 'Codes et décrets (Légifrance)';
+```
