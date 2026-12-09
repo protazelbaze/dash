@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>DOCSIA · Console UBM</title>
+<title>Pilotage des données · Console UBM</title>
 <style>
   :root {
     --bg: #f4f5f7;
     --panel: #ffffff;
     --panel-2: #fafbfc;
     --border: #e2e5ea;
+    --border-soft: #eef0f3;
     --text: #1c2230;
-    --muted: #626b7d;
+    --muted: #5b6474;
     --accent: #2f6f5b;
     --accent-ink: #ffffff;
     --accent-soft: #e6f0ec;
@@ -21,6 +22,11 @@
     --ok: #2f6f5b;
     --err: #a23b34;
     --err-soft: #f8e5e3;
+    --ok-bg: #e1f5ee;   --ok-fg: #085041;
+    --late-bg: #faeeda; --late-fg: #633806;
+    --err-bg: #fcebeb;  --err-fg: #791f1f;
+    --unk-bg: #ededea;  --unk-fg: #444441;
+    --todo-bg: #eeedfe; --todo-fg: #3c3489;
     --shadow: 0 1px 2px rgba(20,25,35,.06), 0 4px 16px rgba(20,25,35,.05);
     --radius: 12px;
   }
@@ -30,16 +36,22 @@
       --panel: #1a1e26;
       --panel-2: #1f242d;
       --border: #2b313c;
+      --border-soft: #242a33;
       --text: #e7ebf1;
-      --muted: #97a1b2;
+      --muted: #a0a9b8;
       --accent: #4c9d84;
       --accent-ink: #0c0f13;
       --accent-soft: #1d2b27;
       --warn: #d8b45a;
       --warn-soft: #2a2616;
       --ok: #4c9d84;
-      --err: #d97a72;
+      --err: #e08a82;
       --err-soft: #2e1d1c;
+      --ok-bg: #16332b;   --ok-fg: #8fdcc0;
+      --late-bg: #3a2e14; --late-fg: #f0c674;
+      --err-bg: #3d1c1c;  --err-fg: #f2a3a3;
+      --unk-bg: #2a2d33;  --unk-fg: #c4c8cf;
+      --todo-bg: #26244a; --todo-fg: #c5c0ff;
       --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
     }
   }
@@ -52,31 +64,69 @@
     -webkit-font-smoothing: antialiased;
     line-height: 1.5;
   }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 64px; }
-  header.top {
-    display: flex; align-items: baseline; justify-content: space-between;
-    gap: 16px; flex-wrap: wrap; margin-bottom: 24px;
+  [hidden] { display: none !important; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+
+  /* Mise en page : menu à gauche, bloc actif à droite */
+  .app { display: flex; flex-wrap: wrap; min-height: 100vh; }
+  .side {
+    flex: 0 0 260px; width: 260px; max-width: 100%;
+    background: var(--panel); border-right: 1px solid var(--border);
+    padding: 22px 14px; display: flex; flex-direction: column; gap: 22px;
   }
-  .brand { display: flex; align-items: baseline; gap: 12px; }
-  .brand h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
-  .brand .tag {
-    font-size: 12px; color: var(--muted); border: 1px solid var(--border);
-    padding: 2px 8px; border-radius: 999px;
+  .side h1 { margin: 0; font-size: 17px; letter-spacing: -0.01em; }
+  .side .sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .side .foot { margin-top: auto; font-size: 11.5px; color: var(--muted); }
+  nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  nav ul ul { padding: 2px 0 6px 12px; }
+  nav a {
+    display: block; padding: 9px 12px; border-radius: 8px; color: var(--text);
+    text-decoration: none; font-size: 14px; font-weight: 500;
   }
-  .env { font-size: 12.5px; color: var(--muted); }
-  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  nav ul ul a { padding: 6px 12px; font-size: 13px; font-weight: 400; color: var(--muted); }
+  nav a:hover { background: var(--panel-2); }
+  nav a[aria-current="page"] { background: var(--accent-soft); color: var(--text); font-weight: 650; }
+  nav a.layer-on { background: var(--accent-soft); font-weight: 650; }
+  nav a .cnt { float: right; font-size: 11.5px; font-weight: 600; color: var(--late-fg); }
+  nav a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .main { flex: 999 1 560px; min-width: 0; padding: 22px 28px 64px; display: flex; flex-direction: column; gap: 16px; }
+  @media (max-width: 860px) {
+    .side { flex-basis: 100%; width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+    .main { padding: 18px 14px 48px; }
+  }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .top h2 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border-radius: 999px; padding: 6px 14px; font-size: 13px; min-height: 34px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--text); font-weight: 450;
+  }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+  .status { font-size: 12.5px; color: var(--muted); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .status.err #upd { color: var(--err); font-weight: 600; }
+  .banner {
+    padding: 12px 14px; border-radius: 9px;
+    background: var(--err-soft); color: var(--err); border: 1px solid var(--err); font-size: 13.5px;
+  }
+  .banner b { font-weight: 650; }
+
+  /* Cartes et boutons (repris de la console) */
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid .wide { grid-column: 1 / -1; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
   .card {
     background: var(--panel); border: 1px solid var(--border);
     border-radius: var(--radius); box-shadow: var(--shadow);
-    padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 12px;
+    padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
   }
-  .card h2 {
-    font-size: 14px; margin: 0; text-transform: uppercase;
+  .card h3 {
+    font-size: 13px; margin: 0; text-transform: uppercase;
     letter-spacing: .06em; color: var(--muted); font-weight: 600;
   }
   .card .lead { font-size: 13.5px; color: var(--muted); margin: -4px 0 2px; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   button {
     font: inherit; font-size: 14px; font-weight: 550;
     border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
@@ -95,230 +145,314 @@
     border-radius: 50%; animation: spin .7s linear infinite; color: var(--accent-ink);
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .badge {
-    display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px;
-    border-radius: 999px; background: var(--warn-soft); color: var(--warn);
-    border: 1px solid transparent;
+  .link-btn {
+    background: none; border: 0; padding: 4px 0; color: var(--muted);
+    font-size: 13px; text-decoration: underline; text-underline-offset: 3px; font-weight: 500;
   }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .stat {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
-    padding: 10px 12px;
-  }
-  .stat .n { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
-  .stat .l { font-size: 12px; color: var(--muted); }
+  .link-btn:hover:not(:disabled) { color: var(--accent); border: 0; }
+  .status .link-btn { font-size: 12.5px; padding: 0; }
   .placeholder {
     border: 1px dashed var(--border); border-radius: 9px; padding: 22px;
     text-align: center; color: var(--muted); font-size: 13.5px; background: var(--panel-2);
   }
+
+  /* États : libellé écrit et couleur, jamais la couleur seule */
+  .badge {
+    display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px;
+    border-radius: 999px; white-space: nowrap;
+  }
+  .st-ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .st-retard { background: var(--late-bg); color: var(--late-fg); }
+  .st-erreur { background: var(--err-bg); color: var(--err-fg); }
+  .st-inconnu { background: var(--unk-bg); color: var(--unk-fg); }
+  .st-a_construire { background: var(--todo-bg); color: var(--todo-fg); }
+
+  /* Vue d'ensemble */
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  a.kpi {
+    display: block; text-decoration: none; color: var(--text);
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px;
+  }
+  a.kpi:hover { border-color: var(--accent); }
+  .kpi .l { font-size: 13px; color: var(--muted); }
+  .kpi .n { font-size: 28px; font-weight: 650; line-height: 1.15; margin-top: 2px; }
+  .kpi .s { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .kpi .s b { color: var(--late-fg); }
+  h4.sec { margin: 6px 0 8px; font-size: 15px; }
+  .list { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-soft); }
+  .item:last-child { border-bottom: 0; }
+  .item .what { flex: 1 1 260px; min-width: 0; }
+  .item .name { font-size: 14px; font-weight: 600; }
+  .item .det { font-size: 13px; color: var(--muted); }
+  .item .where { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .conv { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-items: start; }
+  .conv summary { font-size: 13px; color: var(--muted); cursor: pointer; margin-top: 6px; }
+  .conv .card { gap: 4px; }
+  .conv .n { font-size: 28px; font-weight: 650; line-height: 1.1; }
+  .conv .t { font-size: 14px; font-weight: 600; }
+  .conv .d { font-size: 13px; color: var(--muted); }
+  .conv ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+
+  /* Tableaux d'inventaire */
+  .tbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; color: var(--muted); }
+  .tbar button { padding: 6px 12px; font-size: 13px; }
+  .tbar button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .tbox { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+  table.inv { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px; }
+  table.inv th {
+    text-align: left; padding: 11px 14px; font-size: 12px; font-weight: 600; color: var(--muted);
+    border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  table.inv td { padding: 11px 14px; border-bottom: 1px solid var(--border-soft); vertical-align: top; line-height: 1.4; }
+  table.inv tr:last-child td { border-bottom: 0; }
+  table.inv td.nm { font-weight: 600; }
+  .sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+  .spec { background: var(--panel); border: 1px dashed var(--border); border-radius: var(--radius); padding: 22px; }
+  .spec .k { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .spec h3 { margin: 4px 0 10px; font-size: 18px; }
+  .spec ul { margin: 0; padding-left: 20px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .stale table.inv td, .stale .kpi .n, .stale .conv .n, .stale .m-val, .stale .stat .n { opacity: .55; }
+
+  /* Fonctions DOCSIA reprises de la console */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
+  .stat .n { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+  .stat .l { font-size: 12px; color: var(--muted); }
+  .meta { font-size: 12px; color: var(--muted); }
+  .meta.err { color: var(--err); font-weight: 600; }
   table.metrics { width: 100%; border-collapse: collapse; font-size: 14px; }
-  table.metrics td { padding: 9px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  table.metrics td { padding: 8px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   table.metrics tr:last-child td { border-bottom: 0; }
   table.metrics .m-label { color: var(--muted); }
-  table.metrics .m-val { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  table.metrics .m-act { text-align: right; width: 1%; white-space: nowrap; }
-  table.metrics .m-act button { padding: 6px 12px; font-size: 13px; }
-  table.metrics .m-sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
-  .archives-row { margin-top: 12px; }
-  .link-btn {
-    background: none; border: 0; padding: 4px 0; color: var(--muted);
-    font-size: 13px; text-decoration: underline; text-underline-offset: 3px;
-  }
-  .link-btn:hover:not(:disabled) { color: var(--accent); border: 0; }
-  .mb-embed { width: 100%; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--panel-2); }
-  .mb-embed iframe { display: block; width: 100%; height: 560px; border: 0; }
-  .log {
-    grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--border);
-    border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px;
-    font-size: 13px; min-height: 46px;
-  }
-  .log .line { display: flex; gap: 10px; padding: 3px 0; color: var(--muted); }
-  .log .line time { font-variant-numeric: tabular-nums; opacity: .8; white-space: nowrap; }
-  .log .line.ok b { color: var(--ok); }
-  .log .line.err b { color: var(--err); }
-  .log .empty { color: var(--muted); opacity: .8; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
-  .status { font-size: 12.5px; color: var(--muted); display: flex; gap: 10px; align-items: baseline; }
-  .status.err #upd { color: var(--err); font-weight: 600; }
-  .status .link-btn { font-size: 12.5px; padding: 0; }
-  .banner {
-    margin: -8px 0 20px; padding: 12px 14px; border-radius: 9px;
-    background: var(--err-soft); color: var(--err); border: 1px solid var(--err);
-    font-size: 13.5px;
-  }
-  .banner b { font-weight: 650; }
-  .stale .m-val, .stale .stat .n { opacity: .5; }
+  table.metrics .m-val { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+  .m-sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
   .src + .src { margin-top: 14px; }
-  .src h3 { font-size: 13.5px; margin: 0 0 2px; font-weight: 650; }
-  .src h3 code { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .src h4 { font-size: 13.5px; margin: 0 0 2px; font-weight: 650; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .src h4 code { color: var(--muted); font-weight: 400; }
   .rc-actions { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
   .rc-actions .lead { margin: 0; }
-  footer { margin-top: 26px; font-size: 12px; color: var(--muted); }
+  .mb-embed { width: 100%; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--panel-2); }
+  .mb-embed iframe { display: block; width: 100%; height: 620px; border: 0; }
+  .log { font-size: 13px; }
+  .log .line { display: flex; gap: 10px; padding: 3px 0; color: var(--muted); }
+  .log .line time { font-variant-numeric: tabular-nums; opacity: .85; white-space: nowrap; }
+  .log .line.ok b { color: var(--ok); }
+  .log .line.err b { color: var(--err); }
+  .log .empty { color: var(--muted); opacity: .85; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="app">
 
-  <header class="top">
-    <div class="brand">
-      <h1>DOCSIA · Console UBM</h1>
-      <span class="tag">interne</span>
+  <aside class="side">
+    <div>
+      <h1>Pilotage des données</h1>
+      <p class="sub">UBM · sources, stocks, actualisation</p>
     </div>
-    <div class="env">Université Bordeaux-Montaigne · pilotage récolte &amp; ingestion IA</div>
+    <nav aria-label="Couches" id="nav"></nav>
+    <div class="foot">Console servie par nginx (<code>/opt/stacks/dash</code>), accès restreint par Cloudflare Access.</div>
+  </aside>
+
+  <main class="main">
+    <div class="top">
+      <h2 id="title">Vue d'ensemble</h2>
+      <div class="filters" id="projects" role="group" aria-label="Filtrer par projet"></div>
+    </div>
     <div class="status" id="status">
       <span id="upd">Pas encore lu</span>
       <button class="link-btn" id="btn-refresh" type="button">Actualiser</button>
     </div>
-  </header>
+    <div class="banner" id="banner" role="alert" hidden></div>
 
-  <div class="banner" id="banner" role="alert" hidden></div>
+    <!-- Bloc actif, construit par le script selon l'adresse #/couche/vue -->
+    <div id="view"></div>
 
-  <div class="grid">
-
-    <!-- Statut DOCSIA -->
-    <section class="card">
-      <h2>Statut DOCSIA</h2>
-      <p class="lead">Volumétrie du corpus (Paperless, embeddings, tags).</p>
-      <div class="stats">
-        <div class="stat"><div class="n" id="st-docs">-</div><div class="l">Documents</div></div>
-        <div class="stat"><div class="n" id="st-emb">-</div><div class="l">Embeddings</div></div>
-        <div class="stat"><div class="n" id="st-tags">-</div><div class="l">Tagués</div></div>
-      </div>
-      <div class="row">
-        <button id="btn-status" data-api="dash-status" data-method="GET">Rafraîchir le statut</button>
-      </div>
-    </section>
-
-    <!-- Actions IA -->
-    <section class="card">
-      <h2>Ingestion IA</h2>
-      <p class="lead">Enchaîne index → embeddings → tags → statut, sur ce qui reste à traiter.</p>
-      <div class="row">
-        <button class="primary" id="btn-ingest" data-api="dash-ingestion" data-method="POST"
-                data-confirm="Lancer l'ingestion IA complète ?">Lancer l'ingestion IA</button>
-      </div>
-      <p class="lead" style="margin-top:auto">Le traitement continue côté serveur même après réponse. Rafraîchis le statut pour suivre l'avancement.</p>
-    </section>
-
-    <!-- Récolte -->
-    <section class="card" id="card-recolte">
-      <h2>Récolte</h2>
-      <p class="lead">Toutes les sources déclarées dans <code>api.recolte_stats</code>.</p>
-      <div id="rc-sources"><div class="placeholder">Lecture en cours…</div></div>
-      <div class="rc-actions">
-        <p class="lead">Actions de récolte DOCSIA (PV / CA)</p>
+    <!-- Fonctions DOCSIA : Ingestion > Processus -->
+    <section id="panel-docsia" class="grid" hidden>
+      <section class="card" id="card-statut">
+        <h3>Statut DOCSIA</h3>
+        <p class="lead">Volumétrie du corpus (Paperless, embeddings, tags).</p>
+        <div class="stats">
+          <div class="stat"><div class="n" id="st-docs">-</div><div class="l">Documents</div></div>
+          <div class="stat"><div class="n" id="st-emb">-</div><div class="l">Embeddings</div></div>
+          <div class="stat"><div class="n" id="st-tags">-</div><div class="l">Tagués</div></div>
+        </div>
         <div class="row">
-          <button data-api="dash-recolte-current" data-method="POST"
-                  data-confirm="Lancer la récolte de la page courante ?">Récolter</button>
-          <button data-api="dash-confirm" data-method="POST"
-                  data-confirm="Confirmer les imports en attente ?">Confirmer les imports</button>
-          <button data-api="dash-retry" data-method="POST"
-                  data-confirm="Relancer les items en échec ?">Relancer les échecs</button>
+          <button id="btn-status" type="button">Rafraîchir le statut</button>
+          <span class="meta" id="st-meta">Lecture en cours…</span>
         </div>
-        <div>
-          <button class="link-btn" data-api="dash-recolte-archives" data-method="POST"
-                  data-confirm="Relancer la récolte des archives ? Opération ponctuelle et longue.">Récolter les archives (ponctuel)</button>
+      </section>
+
+      <section class="card">
+        <h3>Ingestion IA</h3>
+        <p class="lead">Enchaîne index → embeddings → tags → statut, sur ce qui reste à traiter.</p>
+        <div class="row">
+          <button class="primary" data-api="dash-ingestion" data-method="POST"
+                  data-confirm="Lancer l'ingestion IA complète ?">Lancer l'ingestion IA</button>
         </div>
-      </div>
+        <p class="lead" style="margin-top:auto">Le traitement continue côté serveur même après réponse. Le statut se relit tout seul toutes les 10 minutes.</p>
+      </section>
+
+      <section class="card wide" id="card-recolte">
+        <h3>Récolte</h3>
+        <p class="lead">Toutes les sources déclarées dans <code>api.recolte_stats</code>.</p>
+        <div id="rc-sources"><div class="placeholder">Lecture en cours…</div></div>
+        <div class="rc-actions">
+          <p class="lead">Actions de récolte DOCSIA (PV / CA)</p>
+          <div class="row">
+            <button data-api="dash-recolte-current" data-method="POST"
+                    data-confirm="Lancer la récolte de la page courante ?">Récolter</button>
+            <button data-api="dash-confirm" data-method="POST"
+                    data-confirm="Confirmer les imports en attente ?">Confirmer les imports</button>
+            <button data-api="dash-retry" data-method="POST"
+                    data-confirm="Relancer les items en échec ?">Relancer les échecs</button>
+          </div>
+          <div>
+            <button class="link-btn" data-api="dash-recolte-archives" data-method="POST"
+                    data-confirm="Relancer la récolte des archives ? Opération ponctuelle et longue.">Récolter les archives (ponctuel)</button>
+          </div>
+        </div>
+      </section>
     </section>
 
-    <!-- Metabase -->
-    <section class="card">
-      <h2>Statistiques</h2>
-      <p class="lead">Vues Metabase.</p>
-      <div class="mb-embed">
-        <iframe src="https://metabase.montaigne.contact/public/dashboard/38f2a497-bb0a-48a2-8227-c567742329b9#bordered=false&titled=false"
-                title="Statistiques Metabase" loading="lazy"></iframe>
-      </div>
-    </section>
-
-    <!-- Journal -->
-    <section class="log">
-      <div id="log">
+    <!-- Journal ops_log : Ingestion > Processus -->
+    <section id="panel-journal" class="card" hidden>
+      <h3>Journal des opérations</h3>
+      <div class="log" id="log">
         <div id="log-live"></div>
         <div id="log-err"></div>
         <div id="log-hist"><span class="empty">Lecture du journal en cours…</span></div>
       </div>
     </section>
 
-  </div>
-
-  <footer>
-    Console servie par nginx (<code>/opt/stacks/dash</code>), actions relayées vers n8n en interne.
-    Accès restreint par Cloudflare Access.
-  </footer>
-
+    <!-- Statistiques Metabase : Restitution > Chatbots et outils -->
+    <section id="panel-metabase" class="card" hidden>
+      <h3>Statistiques</h3>
+      <p class="lead">Vues Metabase.</p>
+      <div class="mb-embed">
+        <iframe src="https://metabase.montaigne.contact/public/dashboard/38f2a497-bb0a-48a2-8227-c567742329b9#bordered=false&titled=false"
+                title="Statistiques Metabase" loading="lazy"></iframe>
+      </div>
+    </section>
+  </main>
 </div>
 
 <script>
 (function () {
-  var REFRESH_MS = 60000;      // rafraîchissement automatique
+  "use strict";
+  var REFRESH_MS = 60000;           // inventaire, journal, récolte
+  var STATUT_MS = 10 * 60000;       // statut DOCSIA (appel du webhook n8n dash-status)
   var FETCH_TIMEOUT_MS = 15000;
+  var STORE_KEY = "dash.derniere-lecture.v2";
+  var PROJET_KEY = "dash.projet";
 
-  var logLive = document.getElementById("log-live");
-  var logErr = document.getElementById("log-err");
-  var logHist = document.getElementById("log-hist");
-  var bannerEl = document.getElementById("banner");
-  var statusEl = document.getElementById("status");
-  var updEl = document.getElementById("upd");
-  var rcSources = document.getElementById("rc-sources");
-  var rcCard = document.getElementById("card-recolte");
-
-  // État des lectures : dernière réussite et dernière erreur par route.
-  var reads = {
-    log:     { label: "journal", lastOk: null, error: null },
-    recolte: { label: "récolte", lastOk: null, error: null }
+  // ---------- Référentiels ----------
+  var ETATS = {
+    ok: "OK", retard: "En retard", erreur: "Erreur", inconnu: "Inconnu", a_construire: "À construire"
   };
-  var lastAllOk = null;
-  var lastAttempt = 0;
-  var inflight = false;
-  var timer = null;
+  var PROJETS = { reglementaire: "Réglementaire", docsia: "DOCSIA", essaim: "ESSAIM" };
+  var LAYERS = [
+    { id: "ensemble", couche: null, label: "Vue d'ensemble", views: [] },
+    { id: "sources", couche: "source", label: "Sources", noun: "Sources", views: [
+      { id: "inventaire", label: "Inventaire" },
+      { id: "acces", label: "Accès et propriétaires", spec: ["Qui détient l'accès, avec quel compte ou quelle clé", "Date d'expiration des accès", "Licence et conditions de réutilisation de chaque source"] },
+      { id: "doublons", label: "Doublons", spec: ["Sources qui alimentent plusieurs stocks", "Documents présents dans deux stocks", "Proposition de regroupement"] }
+    ] },
+    { id: "ingestion", couche: "ingestion", label: "Ingestion", noun: "Processus", views: [
+      { id: "processus", label: "Processus" },
+      { id: "calendrier", label: "Calendrier", spec: ["Exécutions attendues et réalisées", "Écart entre le rythme attendu et le constaté", "Prochaine exécution prévue"] },
+      { id: "erreurs", label: "Erreurs", spec: ["Échecs des exécutions n8n, avec le message", "Relance depuis la console", "Historique par processus"] }
+    ] },
+    { id: "stocks", couche: "stock", label: "Stocks", noun: "Stocks", views: [
+      { id: "collections", label: "Collections" },
+      { id: "fraicheur", label: "Fraîcheur", spec: ["Date du dernier texte intégré, par stock", "Alerte quand la fraîcheur dépasse le rythme attendu", "Version en vigueur des codes comparée à l'API"] },
+      { id: "volumes", label: "Volumes", spec: ["Nombre de documents et de passages par collection", "Évolution dans le temps", "Taille et coût de stockage"] }
+    ] },
+    { id: "restitution", couche: "restitution", label: "Restitution", noun: "Restitutions", views: [
+      { id: "outils", label: "Chatbots et outils" },
+      { id: "qualite", label: "Qualité des réponses", spec: ["Questions de contrôle rejouées après chaque mise à jour", "Part des réponses qui citent un article", "Questions restées sans réponse"] }
+    ] },
+    { id: "services", couche: "service", label: "Services", noun: "Services", views: [
+      { id: "etat", label: "État" },
+      { id: "quotas", label: "Quotas", spec: ["Limites par minute (Albert, PISTE)", "Consommation du mois", "Alerte avant saturation"] }
+    ] }
+  ];
 
+  // ---------- Éléments du DOM ----------
+  var $ = function (id) { return document.getElementById(id); };
+  var viewEl = $("view"), navEl = $("nav"), titleEl = $("title"), projEl = $("projects");
+  var bannerEl = $("banner"), statusEl = $("status"), updEl = $("upd");
+  var logLive = $("log-live"), logErr = $("log-err"), logHist = $("log-hist");
+  var rcSources = $("rc-sources"), rcCard = $("card-recolte");
+
+  // ---------- État ----------
+  var reads = {
+    pilotage: { label: "inventaire", lastOk: null, error: null, data: null },
+    liens:    { label: "liens de l'inventaire", lastOk: null, error: null, data: null },
+    log:      { label: "journal", lastOk: null, error: null, data: null },
+    recolte:  { label: "récolte", lastOk: null, error: null, data: null },
+    statut:   { label: "statut DOCSIA", lastOk: null, error: null, data: null }
+  };
+  var MAIN = ["pilotage", "liens", "log", "recolte"];
+  var lastAllOk = null, lastAttempt = 0, inflight = false, timer = null;
+  var statutAttempt = 0, statutTimer = null, statutInflight = false;
+  var projet = localStorage.getItem(PROJET_KEY) || "tous";
+  var onlyIssues = false;
+
+  // ---------- Outils ----------
   function p2(n) { return String(n).padStart(2, "0"); }
   function hms(d) { return p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds()); }
   function dmy(d) { return p2(d.getDate()) + "/" + p2(d.getMonth() + 1) + "/" + d.getFullYear(); }
-  function stamp() { return dmy(new Date()) + " " + hms(new Date()); }
-  function fmtTs(iso) {
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return String(iso);
-    return dmy(d) + " " + hms(d);
-  }
-  // Heure seule si aujourd'hui, sinon date et heure.
+  function stamp() { var d = new Date(); return dmy(d) + " " + hms(d); }
+  function fmtTs(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? String(iso) : dmy(d) + " " + hms(d); }
+  function fmtDate(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? String(iso) : dmy(d); }
   function when(d) {
     if (!d) return "jamais";
     return d.toDateString() === new Date().toDateString() ? hms(d) : dmy(d) + " " + hms(d);
   }
+  function age(sec) {
+    if (sec == null) return "";
+    if (sec < 3600) return "il y a " + Math.max(1, Math.round(sec / 60)) + " min";
+    if (sec < 172800) return "il y a " + Math.round(sec / 3600) + " h";
+    return "il y a " + Math.round(sec / 86400) + " j";
+  }
   function esc(s) {
-    return String(s).replace(/[&<>"]/g, function (c) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
     });
   }
   function num(v) { return v == null ? "-" : esc(v); }
-
-  // Ligne d'action en direct (session courante uniquement).
-  function log(kind, label, detail) {
-    var line = document.createElement("div");
-    line.className = "line " + kind;
-    line.innerHTML = '<time>' + stamp() + '</time><span><b>' + esc(label) + '</b>' +
-                     (detail ? ' · ' + detail : '') + '</span>';
-    logLive.prepend(line);
+  function badge(etat) {
+    var e = ETATS[etat] ? etat : "inconnu";
+    return '<span class="badge st-' + e + '">' + ETATS[e] + "</span>";
+  }
+  function projLabel(p) { return PROJETS[p] || (p ? p.charAt(0).toUpperCase() + p.slice(1) : ""); }
+  function projsOf(e) { return (e.projets || []).map(projLabel).join(", "); }
+  function attr(e, k) { return e.attributs && e.attributs[k] != null ? e.attributs[k] : ""; }
+  function rythme(e) {
+    var m = e.rythme_attendu_minutes, t;
+    if (attr(e, "rythme_libelle")) return attr(e, "rythme_libelle");
+    if (!m) return "À la demande";
+    if (m === 60) t = "Toutes les heures";
+    else if (m === 1440) t = "Quotidien";
+    else if (m === 10080) t = "Hebdomadaire";
+    else if (m === 43200) t = "Mensuel";
+    else if (m < 120) t = "Toutes les " + m + " min";
+    else if (m < 2880) t = "Toutes les " + Math.round(m / 60) + " h";
+    else t = "Tous les " + Math.round(m / 1440) + " j";
+    return t + (attr(e, "rythme_propose") ? " (proposé)" : "");
   }
 
-  // GET JSON. Lève une erreur lisible si HTTP en erreur, réseau coupé, délai dépassé
-  // ou réponse qui n'est pas un tableau.
-  async function getRows(url) {
+  // ---------- Lectures ----------
+  async function getJson(url) {
     var ctrl = ("AbortController" in window) ? new AbortController() : null;
     var t = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
     var res;
     try {
-      res = await fetch(url, {
-        headers: { "Accept": "application/json" },
-        cache: "no-store",
-        signal: ctrl ? ctrl.signal : undefined
-      });
+      res = await fetch(url, { headers: { "Accept": "application/json" }, cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
     } catch (e) {
-      throw new Error(e && e.name === "AbortError" ? "pas de réponse après " + (FETCH_TIMEOUT_MS / 1000) + " s"
-                                                   : "réseau injoignable");
+      throw new Error(e && e.name === "AbortError" ? "pas de réponse après " + (FETCH_TIMEOUT_MS / 1000) + " s" : "réseau injoignable");
     } finally {
       if (t) clearTimeout(t);
     }
@@ -333,198 +467,31 @@
       } catch (e) {}
       throw new Error("HTTP " + res.status + msg);
     }
-    var data;
-    try { data = JSON.parse(txt); } catch (e) {
+    try { return JSON.parse(txt); } catch (e) {
       throw new Error(txt.trim().charAt(0) === "<"
         ? "page HTML reçue au lieu des données (session Cloudflare Access expirée ? recharger la page)"
         : "réponse illisible (pas du JSON)");
     }
-    if (!Array.isArray(data)) throw new Error("réponse inattendue (pas une liste)");
-    return data;
   }
-
-  function setStats(o) {
-    if (!o || typeof o !== "object") return;
-    var r = o.result || o;
-    var pick = function (keys) {
-      for (var i = 0; i < keys.length; i++) { if (r[keys[i]] != null) return r[keys[i]]; }
-      return null;
-    };
-    var set = function (id, val) {
-      if (val != null) document.getElementById(id).textContent = val;
-    };
-    set("st-docs", pick(["docsia_documents", "paperless_total_documents", "documents"]));
-    set("st-emb",  pick(["docs_with_embeddings", "embedded", "embeddings"]));
-    set("st-tags", pick(["docs_with_tags", "tagged", "documents_tagged"]));
+  async function getRows(url) {
+    var d = await getJson(url);
+    if (!Array.isArray(d)) throw new Error("réponse inattendue (pas une liste)");
+    return d;
   }
-
-  async function call(btn) {
-    var name = btn.getAttribute("data-api");
-    var method = btn.getAttribute("data-method") || "POST";
-    var confirmMsg = btn.getAttribute("data-confirm");
-    var label = btn.textContent.trim();
-    if (confirmMsg && !window.confirm(confirmMsg)) return;
-
-    btn.classList.add("busy"); btn.disabled = true;
-    log("", label, "en cours…");
+  var LOADERS = {
+    pilotage: function () { return getRows("/api/pilotage?order=couche.asc,id.asc"); },
+    liens: function () { return getRows("/api/pilotage-liens"); },
+    log: function () { return getRows("/api/log?order=ts.desc&limit=50"); },
+    recolte: function () { return getRows("/api/recolte"); },
+    statut: async function () {
+      var d = await getJson("/api/dash-status");
+      if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("réponse inattendue");
+      return d.result || d;
+    }
+  };
+  async function runRead(key) {
     try {
-      var res = await fetch("/api/" + name, {
-        method: method,
-        headers: { "Accept": "application/json" }
-      });
-      var txt = await res.text();
-      var data = null;
-      try { data = JSON.parse(txt); } catch (e) {}
-      if (!res.ok) {
-        log("err", label, "HTTP " + res.status + (txt ? " · " + esc(txt.slice(0, 160)) : ""));
-      } else {
-        if (data) setStats(data.result || data);
-        var msg = (data && (data.message || data.status)) ? esc(data.message || data.status) : "OK";
-        log("ok", label, msg);
-        setTimeout(refresh, 3000);
-      }
-    } catch (e) {
-      log("err", label, "réseau injoignable (" + esc(e.message) + ")");
-    } finally {
-      btn.classList.remove("busy"); btn.disabled = false;
-    }
-  }
-
-  // --- Journal ops_log ---
-  async function loadLog() {
-    var rows = await getRows("/api/log?order=ts.desc&limit=50");
-    renderLog(rows);
-    return rows;
-  }
-  function renderLog(rows) {
-    if (!rows.length) {
-      logHist.innerHTML = '<span class="empty">Journal vide : aucune ligne dans ops_log.</span>';
-      return;
-    }
-    var html = rows.map(function (r) {
-      var kind = r.status === "ok" ? "ok" : (r.status === "error" ? "err" : "");
-      var label = (r.source ? r.source + " · " : "") + (r.action || "");
-      var detail = "";
-      if (r.detail != null) {
-        detail = (typeof r.detail === "object")
-          ? (r.detail.message || JSON.stringify(r.detail))
-          : String(r.detail);
-      }
-      // rows triées du plus récent au plus ancien
-      return '<div class="line ' + kind + '"><time>' + fmtTs(r.ts) + '</time><span><b>' + esc(label) + '</b>' +
-             (detail ? ' · ' + esc(detail) : '') + '</span></div>';
-    }).join("");
-    logHist.innerHTML = html;
-  }
-
-  // --- Récolte : une carte par source de api.recolte_stats ---
-  function seanceLabel(s) {
-    if (!s) return "";
-    var d = String(s).slice(0, 10).split("-");
-    return d.length === 3 ? "séance du " + d[2] + "/" + d[1] + "/" + d[0] : "";
-  }
-  function renderSource(r) {
-    var run = r.dernier_run_status
-      ? '<span class="m-sub">dernier run : ' + esc(r.dernier_run_status) +
-        (r.dernier_run_at ? " le " + fmtTs(r.dernier_run_at) : "") + '</span>'
-      : "";
-    var collecte = (r.seance_importes == null ? "-" : esc(r.seance_importes)) + " / " +
-                   (r.seance_total == null ? "-" : esc(r.seance_total));
-    var label = r.label || r.source_key || "Source sans nom";
-    return '<div class="src">' +
-      '<h3>' + esc(label) + (r.source_key && r.label ? '<code>' + esc(r.source_key) + '</code>' : '') + '</h3>' +
-      '<table class="metrics"><tbody>' +
-      '<tr><td class="m-label">Dernière récolte' + run + '</td><td class="m-val">' +
-        (r.derniere_recolte ? fmtTs(r.derniere_recolte) : "jamais") + '</td></tr>' +
-      '<tr><td class="m-label">Dernière séance collectée<span class="m-sub">' + esc(seanceLabel(r.derniere_seance)) +
-        '</span></td><td class="m-val">' + collecte + '</td></tr>' +
-      '<tr><td class="m-label">Imports à confirmer</td><td class="m-val">' + num(r.a_confirmer) + '</td></tr>' +
-      '<tr><td class="m-label">Échecs</td><td class="m-val">' + num(r.en_erreur) + '</td></tr>' +
-      '<tr><td class="m-label">À relancer</td><td class="m-val">' + num(r.a_relancer) + '</td></tr>' +
-      '</tbody></table></div>';
-  }
-  async function loadRecolte() {
-    var rows = await getRows("/api/recolte");
-    renderRecolte(rows);
-    return rows;
-  }
-  function renderRecolte(rows) {
-    if (!rows.length) {
-      rcSources.innerHTML = '<div class="placeholder">Aucune source dans api.recolte_stats.</div>';
-      return;
-    }
-    rcSources.innerHTML = rows.map(renderSource).join("");
-  }
-
-  // --- Mémoire locale de la dernière lecture réussie ---
-  // Survit à un rechargement de page : après une panne, on affiche les derniers
-  // chiffres connus (grisés) et leur vraie date, pas « jamais ».
-  var STORE_KEY = "dash.derniere-lecture.v1";
-  function saveStore() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({
-        allOk: lastAllOk ? lastAllOk.toISOString() : null,
-        log: { lastOk: reads.log.lastOk ? reads.log.lastOk.toISOString() : null, rows: reads.log.rows || null },
-        recolte: { lastOk: reads.recolte.lastOk ? reads.recolte.lastOk.toISOString() : null, rows: reads.recolte.rows || null }
-      }));
-    } catch (e) { /* stockage indisponible : on reste sur la mémoire de la session */ }
-  }
-  function loadStore() {
-    var st;
-    try { st = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { st = null; }
-    if (!st) return;
-    if (st.allOk) lastAllOk = new Date(st.allOk);
-    ["log", "recolte"].forEach(function (k) {
-      var x = st[k];
-      if (!x || !x.lastOk) return;
-      reads[k].lastOk = new Date(x.lastOk);
-      reads[k].rows = Array.isArray(x.rows) ? x.rows : null;
-    });
-    if (reads.log.rows) renderLog(reads.log.rows);
-    if (reads.recolte.rows) renderRecolte(reads.recolte.rows);
-  }
-
-  // --- Affichage de l'état des lectures ---
-  function renderStatus() {
-    var failed = Object.keys(reads).filter(function (k) { return reads[k].error; });
-    var now = new Date(lastAttempt);
-
-    if (!failed.length) {
-      statusEl.classList.remove("err");
-      updEl.textContent = "Mis à jour à " + hms(now);
-      bannerEl.hidden = true;
-      bannerEl.innerHTML = "";
-    } else {
-      statusEl.classList.add("err");
-      updEl.textContent = "Échec de lecture à " + hms(now) +
-        " · dernière lecture complète : " + when(lastAllOk);
-      bannerEl.innerHTML = "<b>Données peut-être périmées.</b> " + failed.map(function (k) {
-        var r = reads[k];
-        return "Lecture " + r.label + " impossible (" + esc(r.error) + "), dernière lecture réussie : " + when(r.lastOk) + ".";
-      }).join(" ");
-      bannerEl.hidden = false;
-    }
-
-    // Lignes en erreur en tête du journal, remplacées à chaque lecture (pas d'empilement).
-    logErr.innerHTML = failed.map(function (k) {
-      var r = reads[k];
-      return '<div class="line err"><time>' + dmy(now) + " " + hms(now) + '</time><span><b>Lecture ' +
-             esc(r.label) + ' impossible</b> · ' + esc(r.error) + '</span></div>';
-    }).join("");
-    if (reads.log.error && !reads.log.rows) {
-      logHist.innerHTML = '<span class="empty">Historique indisponible.</span>';
-    }
-
-    // Valeurs grisées tant que la lecture récolte est en échec.
-    rcCard.classList.toggle("stale", !!reads.recolte.error);
-    if (reads.recolte.error && !reads.recolte.rows) {
-      rcSources.innerHTML = '<div class="placeholder">Métriques indisponibles.</div>';
-    }
-  }
-
-  async function runRead(key, fn) {
-    try {
-      reads[key].rows = await fn();
+      reads[key].data = await LOADERS[key]();
       reads[key].error = null;
       reads[key].lastOk = new Date();
     } catch (e) {
@@ -532,41 +499,437 @@
     }
   }
 
+  // Mémoire locale de la dernière lecture réussie : après un rechargement en pleine
+  // panne, la page montre les derniers chiffres connus (grisés) et leur vraie date.
+  function saveStore() {
+    try {
+      var o = { allOk: lastAllOk ? lastAllOk.toISOString() : null };
+      Object.keys(reads).forEach(function (k) {
+        o[k] = { lastOk: reads[k].lastOk ? reads[k].lastOk.toISOString() : null, data: reads[k].data };
+      });
+      localStorage.setItem(STORE_KEY, JSON.stringify(o));
+    } catch (e) { /* stockage indisponible : mémoire de la session seulement */ }
+  }
+  function loadStore() {
+    var st;
+    try { st = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { st = null; }
+    if (!st) return;
+    if (st.allOk) lastAllOk = new Date(st.allOk);
+    Object.keys(reads).forEach(function (k) {
+      var x = st[k];
+      if (!x || !x.lastOk) return;
+      reads[k].lastOk = new Date(x.lastOk);
+      reads[k].data = x.data;
+    });
+  }
+
+  // ---------- Inventaire : états et indicateurs ----------
+  // Recalcule l'état côté page avec les règles de api.pilotage_elements, pour un
+  // élément dont la date vient d'ailleurs (récolte lue en direct).
+  function etatCalc(e, lastIso, statut) {
+    if (e.etat_force) return e.etat_force;
+    if (statut === "erreur") return "erreur";
+    if (!lastIso) return "inconnu";
+    var ageSec = (Date.now() - new Date(lastIso).getTime()) / 1000;
+    if (e.rythme_attendu_minutes && ageSec > e.rythme_attendu_minutes * 60 * 1.5) return "retard";
+    return "ok";
+  }
+  // Élément avec sonde « recolte_stats » : la date de la dernière récolte est lue en
+  // direct dans /api/recolte, sans attendre le workflow de sondes (phase 3).
+  function recolteOf(key) {
+    var rows = reads.recolte.data || [];
+    for (var i = 0; i < rows.length; i++) if (rows[i].source_key === key) return rows[i];
+    return null;
+  }
+  function enrich(e) {
+    var x = Object.assign({}, e);
+    if (e.sonde && e.sonde.type === "recolte_stats") {
+      var r = recolteOf(e.sonde.source_key);
+      if (r && r.derniere_recolte &&
+          (!e.derniere_execution || new Date(r.derniere_recolte) > new Date(e.derniere_execution))) {
+        var st = /err|fail|echec|échec/i.test(r.dernier_run_status || "") ? "erreur" : "ok";
+        x.derniere_execution = r.derniere_recolte;
+        x.dernier_statut = st;
+        x.age_secondes = Math.floor((Date.now() - new Date(r.derniere_recolte).getTime()) / 1000);
+        x.etat = etatCalc(e, r.derniere_recolte, st);
+        x.mesure_directe = true;
+      }
+    }
+    return x;
+  }
+  function elements() {
+    return (reads.pilotage.data || []).map(enrich);
+  }
+  function inFilter(e) { return projet === "tous" || (e.projets || []).indexOf(projet) >= 0; }
+  function liens() { return reads.liens.data || []; }
+  function linkedNames(id, type, dir) {
+    return liens().filter(function (l) { return l.type === type && (dir === "de" ? l.de === id : l.vers === id); })
+                  .map(function (l) { return dir === "de" ? l.vers_nom : l.de_nom; });
+  }
+  function aTraiter(e) { return e.etat === "retard" || e.etat === "erreur"; }
+  function detailOf(e) {
+    var parts = [];
+    if (e.note) parts.push(e.note);
+    if (e.etat === "retard" && e.derniere_execution) {
+      parts.push("Dernière exécution le " + fmtDate(e.derniere_execution) + " (" + age(e.age_secondes) + "), rythme attendu : " + rythme(e).toLowerCase());
+    }
+    if (e.mesure_directe) parts.push("Mesure lue en direct dans la récolte");
+    return parts.join(". ");
+  }
+
+  // ---------- Rendu ----------
+  function route() {
+    var m = (location.hash || "").replace(/^#\/?/, "").split("/");
+    var layer = LAYERS.filter(function (l) { return l.id === m[0]; })[0] || LAYERS[0];
+    var view = layer.views.filter(function (v) { return v.id === m[1]; })[0] || layer.views[0] || null;
+    return { layer: layer, view: view };
+  }
+
+  function renderNav(r, els) {
+    navEl.innerHTML = "<ul>" + LAYERS.map(function (l) {
+      var on = l === r.layer;
+      var n = l.couche ? els.filter(function (e) { return e.couche === l.couche && inFilter(e) && aTraiter(e); }).length : 0;
+      var href = "#/" + l.id + (l.views.length ? "/" + l.views[0].id : "");
+      var cnt = n ? '<span class="cnt" title="' + n + ' à traiter">' + n + " à traiter</span>" : "";
+      var sub = on && l.views.length ? "<ul>" + l.views.map(function (v) {
+        return '<li><a href="#/' + l.id + "/" + v.id + '"' + (v === r.view ? ' aria-current="page"' : "") + ">" + esc(v.label) + "</a></li>";
+      }).join("") + "</ul>" : "";
+      var cur = on && !l.views.length ? ' aria-current="page"' : (on ? ' class="layer-on"' : "");
+      return '<li><a href="' + href + '"' + cur + ">" + esc(l.label) + cnt + "</a>" + sub + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  function renderProjects(els) {
+    var seen = {};
+    Object.keys(PROJETS).forEach(function (p) { seen[p] = true; });
+    els.forEach(function (e) { (e.projets || []).forEach(function (p) { seen[p] = true; }); });
+    var list = ["tous"].concat(Object.keys(seen));
+    if (list.indexOf(projet) < 0) projet = "tous";
+    projEl.innerHTML = list.map(function (p) {
+      return '<button type="button" class="chip" data-projet="' + esc(p) + '" aria-pressed="' + (p === projet) + '">' +
+             esc(p === "tous" ? "Tous" : projLabel(p)) + "</button>";
+    }).join("");
+  }
+
+  function renderOverview(els) {
+    var mine = els.filter(inFilter);
+    var kpis = LAYERS.filter(function (l) { return l.couche; }).map(function (l) {
+      var rs = mine.filter(function (e) { return e.couche === l.couche; });
+      var bad = rs.filter(aTraiter).length;
+      var unk = rs.filter(function (e) { return e.etat === "inconnu"; }).length;
+      return '<a class="kpi" href="#/' + l.id + "/" + l.views[0].id + '"><div class="l">' + esc(l.noun) + '</div><div class="n">' + rs.length +
+             '</div><div class="s">' + (bad ? "<b>" + bad + " à traiter</b>" : "0 à traiter") + " · " + unk + " inconnu" + (unk > 1 ? "s" : "") + "</div></a>";
+    }).join("");
+
+    var order = { erreur: 0, retard: 1 };
+    var alerts = mine.filter(aTraiter).sort(function (a, b) { return order[a.etat] - order[b.etat]; });
+    var layerOf = {};
+    LAYERS.forEach(function (l) { if (l.couche) layerOf[l.couche] = l; });
+    var alertHtml = alerts.length ? alerts.map(function (e) {
+      return '<div class="item">' + badge(e.etat) + '<div class="what"><div class="name">' + esc(e.nom) + '</div><div class="det">' +
+             esc(detailOf(e)) + '</div></div><div class="where">' + esc(layerOf[e.couche].label) + " · " + esc(projsOf(e)) + "</div></div>";
+    }).join("") : '<div class="item"><div class="det">Rien en retard ni en erreur pour ce filtre.</div></div>';
+
+    var srcNoStock = mine.filter(function (e) { return e.couche === "source" && !linkedNames(e.id, "alimente", "de").length; });
+    var stockNoProc = mine.filter(function (e) { return e.couche === "stock" && !linkedNames(e.id, "actualise", "vers").length; });
+    var noMeasure = mine.filter(function (e) { return !e.sonde && e.etat !== "a_construire"; });
+    function conv(list, title, text) {
+      return '<div class="card"><div class="n">' + list.length + '</div><div class="t">' + esc(title) + '</div><div class="d">' + esc(text) + "</div>" +
+             listBlock(list) + "</div>";
+    }
+    // Liste courte affichée, liste longue repliée.
+    function listBlock(list) {
+      if (!list.length) return "";
+      var ul = "<ul>" + list.map(function (e) { return "<li>" + esc(e.nom) + "</li>"; }).join("") + "</ul>";
+      return list.length <= 5 ? ul : "<details><summary>Voir les " + list.length + " éléments</summary>" + ul + "</details>";
+    }
+    return '<div class="kpis">' + kpis + "</div>" +
+      '<div><h4 class="sec">À traiter en priorité</h4><div class="list">' + alertHtml + "</div></div>" +
+      '<div><h4 class="sec">Pistes de convergence</h4><div class="conv">' +
+      conv(srcNoStock, "Sources sans stock", "Des documents identifiés qui n'alimentent aucune collection.") +
+      conv(stockNoProc, "Stocks sans processus de mise à jour", "Ces stocks vieillissent sans que rien ne les actualise.") +
+      conv(noMeasure, "Éléments sans mesure", "Aucune sonde ne dit s'ils sont à jour : leur date est saisie à la main.") +
+      "</div></div>";
+  }
+
+  function lastCell(e) {
+    if (!e.derniere_execution) return e.etat === "a_construire" ? "Jamais" : "Non mesuré";
+    return esc(fmtDate(e.derniere_execution)) + '<span class="sub">' + esc(age(e.age_secondes)) + "</span>";
+  }
+  function listOr(names, empty) { return names.length ? esc(names.join(", ")) : '<span class="sub">' + esc(empty) + "</span>"; }
+
+  var TABLES = {
+    source: { cols: ["Source", "Projet", "Nature", "Accès", "Alimente", "État"], cells: function (e) {
+      return [esc(attr(e, "nature")), esc(attr(e, "acces")), listOr(linkedNames(e.id, "alimente", "de"), "Aucun stock")];
+    } },
+    ingestion: { cols: ["Processus", "Projet", "Outil", "Rythme attendu", "Dernière exécution", "État"], cells: function (e) {
+      return [esc(attr(e, "outil")), esc(rythme(e)), lastCell(e)];
+    } },
+    stock: { cols: ["Stock", "Projet", "Contenu", "Fraîcheur", "Mis à jour par", "État"], cells: function (e) {
+      return [esc(attr(e, "contenu")), lastCell(e), listOr(linkedNames(e.id, "actualise", "vers"), attr(e, "processus_libelle") || "Aucun processus")];
+    } },
+    restitution: { cols: ["Restitution", "Projet", "Outil", "Interroge", "Accès", "État"], cells: function (e) {
+      var n = linkedNames(e.id, "interroge", "vers");
+      return [esc(attr(e, "outil")), n.length ? esc(n.join(", ")) : esc(attr(e, "interroge")), esc(attr(e, "acces"))];
+    } },
+    service: { cols: ["Service", "Projet", "Rôle", "Dernier contrôle", "État"], cells: function (e) {
+      return [esc(attr(e, "role")), lastCell(e)];
+    } }
+  };
+  function renderTable(couche, els) {
+    var t = TABLES[couche];
+    var rs = els.filter(function (e) { return e.couche === couche && inFilter(e); });
+    if (onlyIssues) rs = rs.filter(function (e) { return e.etat !== "ok"; });
+    var body = rs.map(function (e) {
+      var first = '<td class="nm">' + esc(e.nom) + (e.note ? '<span class="sub">' + esc(e.note) + "</span>" : "") + "</td>";
+      return "<tr>" + first + "<td>" + esc(projsOf(e)) + "</td>" +
+             t.cells(e).map(function (c) { return "<td>" + c + "</td>"; }).join("") +
+             "<td>" + badge(e.etat) + "</td></tr>";
+    }).join("");
+    return '<div class="tbar"><span>' + rs.length + (rs.length > 1 ? " éléments" : " élément") + "</span>" +
+           '<button type="button" id="btn-issues" aria-pressed="' + onlyIssues + '">Hors « OK » seulement</button></div>' +
+           '<div class="tbox"><table class="inv"><thead><tr>' + t.cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") +
+           "</tr></thead><tbody>" + body + "</tbody></table>" +
+           (rs.length ? "" : '<div class="placeholder" style="border:0">Aucun élément pour ce filtre.</div>') + "</div>";
+  }
+
+  function renderSpec(view) {
+    return '<div class="spec"><div class="k">Fonctionnalités prévues dans ce bloc</div><h3>' + esc(view.label) + "</h3><ul>" +
+           view.spec.map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("") + "</ul></div>";
+  }
+
+  function render() {
+    var r = route();
+    var els = elements();
+    renderProjects(els);
+    renderNav(r, els);
+    titleEl.textContent = r.view && r.view !== r.layer.views[0] ? r.layer.label + " · " + r.view.label : r.layer.label;
+    document.title = r.layer.label + " · Pilotage UBM";
+
+    var html;
+    if (!reads.pilotage.data) {
+      html = '<div class="placeholder">' + (reads.pilotage.error ? "Inventaire indisponible." : "Lecture de l'inventaire en cours…") + "</div>";
+    } else if (!r.layer.couche) {
+      html = renderOverview(els);
+    } else if (r.view && r.view.spec) {
+      html = renderSpec(r.view);
+    } else {
+      html = renderTable(r.layer.couche, els);
+    }
+    viewEl.innerHTML = html;
+    viewEl.classList.toggle("stale", !!(reads.pilotage.error || reads.liens.error));
+
+    var docsiaVisible = projet === "tous" || projet === "docsia";
+    var isProc = r.layer.id === "ingestion" && r.view && !r.view.spec;
+    $("panel-docsia").hidden = !(isProc && docsiaVisible);
+    $("panel-journal").hidden = !isProc;
+    $("panel-metabase").hidden = !(r.layer.id === "restitution" && r.view && !r.view.spec && docsiaVisible);
+
+    renderRecolte();
+    renderLog();
+    renderStatut();
+    renderStatus();
+  }
+
+  // Récolte : une table par source, avec l'état de l'élément d'inventaire relié
+  function renderRecolte() {
+    var rows = reads.recolte.data;
+    rcCard.classList.toggle("stale", !!reads.recolte.error);
+    if (!rows) {
+      rcSources.innerHTML = '<div class="placeholder">' + (reads.recolte.error ? "Métriques indisponibles." : "Lecture en cours…") + "</div>";
+      return;
+    }
+    if (!rows.length) { rcSources.innerHTML = '<div class="placeholder">Aucune source dans api.recolte_stats.</div>'; return; }
+    var els = elements();
+    rcSources.innerHTML = rows.map(function (r) {
+      var el = els.filter(function (e) { return e.sonde && e.sonde.type === "recolte_stats" && e.sonde.source_key === r.source_key; })[0];
+      var b = el ? badge(el.etat) : "";
+      var ageTxt = r.derniere_recolte ? age(Math.floor((Date.now() - new Date(r.derniere_recolte).getTime()) / 1000)) : "";
+      var late = el && el.etat === "retard"
+        ? '<span class="m-sub">rythme attendu : ' + esc(rythme(el).toLowerCase()) + "</span>" : "";
+      var run = r.dernier_run_status
+        ? '<span class="m-sub">dernier run : ' + esc(r.dernier_run_status) + (r.dernier_run_at ? " le " + fmtTs(r.dernier_run_at) : "") + "</span>" : "";
+      var label = r.label || r.source_key || "Source sans nom";
+      return '<div class="src"><h4>' + esc(label) + (r.source_key && r.label ? "<code>" + esc(r.source_key) + "</code>" : "") + b + "</h4>" +
+        '<table class="metrics"><tbody>' +
+        '<tr><td class="m-label">Dernière récolte' + run + late + '</td><td class="m-val">' +
+          (r.derniere_recolte ? fmtTs(r.derniere_recolte) + '<span class="m-sub">' + esc(ageTxt) + "</span>" : "jamais") + "</td></tr>" +
+        '<tr><td class="m-label">Dernière séance collectée<span class="m-sub">' + esc(seance(r.derniere_seance)) + '</span></td><td class="m-val">' +
+          num(r.seance_importes) + " / " + num(r.seance_total) + "</td></tr>" +
+        '<tr><td class="m-label">Imports à confirmer</td><td class="m-val">' + num(r.a_confirmer) + "</td></tr>" +
+        '<tr><td class="m-label">Échecs</td><td class="m-val">' + num(r.en_erreur) + "</td></tr>" +
+        '<tr><td class="m-label">À relancer</td><td class="m-val">' + num(r.a_relancer) + "</td></tr>" +
+        "</tbody></table></div>";
+    }).join("");
+  }
+  function seance(s) {
+    if (!s) return "";
+    var d = String(s).slice(0, 10).split("-");
+    return d.length === 3 ? "séance du " + d[2] + "/" + d[1] + "/" + d[0] : "";
+  }
+
+  function renderLog() {
+    var rows = reads.log.data;
+    if (!rows) {
+      logHist.innerHTML = '<span class="empty">' + (reads.log.error ? "Historique indisponible." : "Lecture du journal en cours…") + "</span>";
+      return;
+    }
+    if (!rows.length) { logHist.innerHTML = '<span class="empty">Journal vide : aucune ligne dans ops_log.</span>'; return; }
+    logHist.innerHTML = rows.map(function (r) {
+      var kind = r.status === "ok" ? "ok" : (r.status === "error" ? "err" : "");
+      var label = (r.source ? r.source + " · " : "") + (r.action || "");
+      var detail = "";
+      if (r.detail != null) detail = typeof r.detail === "object" ? (r.detail.message || JSON.stringify(r.detail)) : String(r.detail);
+      return '<div class="line ' + kind + '"><time>' + fmtTs(r.ts) + "</time><span><b>" + esc(label) + "</b>" +
+             (detail ? " · " + esc(detail) : "") + "</span></div>";
+    }).join("");
+  }
+
+  function setStats(o) {
+    var r = (o && o.result) || o || {};
+    var pick = function (keys) { for (var i = 0; i < keys.length; i++) if (r[keys[i]] != null) return r[keys[i]]; return null; };
+    var set = function (id, v) { $(id).textContent = v == null ? "-" : v; };
+    set("st-docs", pick(["docsia_documents", "paperless_total_documents", "documents"]));
+    set("st-emb", pick(["docs_with_embeddings", "embedded", "embeddings"]));
+    set("st-tags", pick(["docs_with_tags", "tagged", "documents_tagged"]));
+  }
+  function renderStatut() {
+    var s = reads.statut, meta = $("st-meta");
+    if (s.data) setStats(s.data);
+    $("card-statut").classList.toggle("stale", !!s.error);
+    if (s.error) { meta.className = "meta err"; meta.textContent = "Lecture impossible (" + s.error + "), dernière réussie : " + when(s.lastOk); }
+    else if (s.lastOk) { meta.className = "meta"; meta.textContent = "Lu à " + hms(s.lastOk); }
+    else { meta.className = "meta"; meta.textContent = "Lecture en cours…"; }
+  }
+
+  function renderStatus() {
+    var failed = Object.keys(reads).filter(function (k) { return reads[k].error; });
+    var mainFailed = MAIN.filter(function (k) { return reads[k].error; });
+    if (lastAttempt) {
+      var now = new Date(lastAttempt);
+      if (!mainFailed.length) {
+        statusEl.classList.remove("err");
+        updEl.textContent = "Mis à jour à " + hms(now);
+      } else {
+        statusEl.classList.add("err");
+        updEl.textContent = "Échec de lecture à " + hms(now) + " · dernière lecture complète : " + when(lastAllOk);
+      }
+    }
+    if (!failed.length) {
+      bannerEl.hidden = true; bannerEl.innerHTML = "";
+    } else {
+      bannerEl.innerHTML = "<b>Données peut-être périmées.</b> " + failed.map(function (k) {
+        var r = reads[k];
+        return "Lecture " + esc(r.label) + " impossible (" + esc(r.error) + "), dernière lecture réussie : " + when(r.lastOk) + ".";
+      }).join(" ");
+      bannerEl.hidden = false;
+    }
+    logErr.innerHTML = failed.map(function (k) {
+      return '<div class="line err"><time>' + stamp() + "</time><span><b>Lecture " + esc(reads[k].label) + " impossible</b> · " + esc(reads[k].error) + "</span></div>";
+    }).join("");
+  }
+
+  // ---------- Cycle de lecture ----------
   async function refresh() {
     if (inflight) return;
     inflight = true;
     clearTimeout(timer);
     try {
-      await Promise.all([runRead("log", loadLog), runRead("recolte", loadRecolte)]);
+      await Promise.all(MAIN.map(runRead));
       lastAttempt = Date.now();
-      if (!reads.log.error && !reads.recolte.error) lastAllOk = new Date(lastAttempt);
+      if (!MAIN.some(function (k) { return reads[k].error; })) lastAllOk = new Date(lastAttempt);
       saveStore();
-      renderStatus();
+      render();
     } finally {
       inflight = false;
       schedule(REFRESH_MS);
     }
   }
-
-  // Pas de lecture quand l'onglet est masqué.
-  function schedule(ms) {
-    clearTimeout(timer);
-    if (document.hidden) return;
-    timer = setTimeout(refresh, ms);
+  async function refreshStatut() {
+    if (statutInflight) return;
+    statutInflight = true;
+    clearTimeout(statutTimer);
+    var btn = $("btn-status");
+    btn.classList.add("busy"); btn.disabled = true;
+    try {
+      await runRead("statut");
+      statutAttempt = Date.now();
+      saveStore();
+      renderStatut();
+      renderStatus();
+    } finally {
+      btn.classList.remove("busy"); btn.disabled = false;
+      statutInflight = false;
+      scheduleStatut(STATUT_MS);
+    }
   }
+  // Aucune lecture quand l'onglet est masqué.
+  function schedule(ms) { clearTimeout(timer); if (!document.hidden) timer = setTimeout(refresh, ms); }
+  function scheduleStatut(ms) { clearTimeout(statutTimer); if (!document.hidden) statutTimer = setTimeout(refreshStatut, ms); }
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { clearTimeout(timer); return; }
-    var age = Date.now() - lastAttempt;
-    if (age >= REFRESH_MS) refresh(); else schedule(REFRESH_MS - age);
+    if (document.hidden) { clearTimeout(timer); clearTimeout(statutTimer); return; }
+    var a = Date.now() - lastAttempt;
+    if (a >= REFRESH_MS) refresh(); else schedule(REFRESH_MS - a);
+    var b = Date.now() - statutAttempt;
+    if (b >= STATUT_MS) refreshStatut(); else scheduleStatut(STATUT_MS - b);
   });
 
+  // ---------- Actions (webhooks n8n) ----------
+  function logLine(kind, label, detail) {
+    var line = document.createElement("div");
+    line.className = "line " + kind;
+    line.innerHTML = "<time>" + stamp() + "</time><span><b>" + esc(label) + "</b>" + (detail ? " · " + detail : "") + "</span>";
+    logLive.prepend(line);
+  }
+  async function call(btn) {
+    var name = btn.getAttribute("data-api");
+    var method = btn.getAttribute("data-method") || "POST";
+    var confirmMsg = btn.getAttribute("data-confirm");
+    var label = btn.textContent.trim();
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+    btn.classList.add("busy"); btn.disabled = true;
+    logLine("", label, "en cours…");
+    try {
+      var res = await fetch("/api/" + name, { method: method, headers: { "Accept": "application/json" } });
+      var txt = await res.text();
+      var data = null;
+      try { data = JSON.parse(txt); } catch (e) {}
+      if (!res.ok) {
+        logLine("err", label, "HTTP " + res.status);
+      } else {
+        var msg = (data && (data.message || data.status)) ? esc(data.message || data.status) : "OK";
+        logLine("ok", label, msg);
+        setTimeout(refresh, 3000);
+      }
+    } catch (e) {
+      logLine("err", label, "réseau injoignable (" + esc(e.message) + ")");
+    } finally {
+      btn.classList.remove("busy"); btn.disabled = false;
+    }
+  }
+
+  // ---------- Événements ----------
   document.querySelectorAll("button[data-api]").forEach(function (b) {
     b.addEventListener("click", function () { call(b); });
   });
-  document.getElementById("btn-refresh").addEventListener("click", refresh);
+  $("btn-refresh").addEventListener("click", function () { refresh(); });
+  $("btn-status").addEventListener("click", function () { refreshStatut(); });
+  projEl.addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-projet]");
+    if (!b) return;
+    projet = b.getAttribute("data-projet");
+    try { localStorage.setItem(PROJET_KEY, projet); } catch (e) {}
+    render();
+  });
+  viewEl.addEventListener("click", function (ev) {
+    if (ev.target.closest("#btn-issues")) { onlyIssues = !onlyIssues; render(); }
+  });
+  window.addEventListener("hashchange", render);
 
   loadStore();
+  render();
   refresh();
+  refreshStatut();
 })();
 </script>
 </body>
