@@ -23,14 +23,16 @@ from (values
   ('service',   'API Albert',                     '{"type":"albert"}'),
   ('service',   'Metabase',                       '{"type":"http","url":"https://metabase.montaigne.contact/api/health"}'),
   ('ingestion', 'Récolte des PV du CA',           '{"type":"recolte_stats","source_key":"pv-ca"}'),
-  ('ingestion', 'Dépôt de documents vers Albert', '{"type":"n8n_execution","workflow_id":"EQwVtiapYVjqhU5F"}')
+  ('ingestion', 'Dépôt de documents vers Albert', '{"type":"n8n_execution","workflow_id":"EQwVtiapYVjqhU5F"}'),
+  ('service',   'Open WebUI (essaim-webui)',      '{"type":"http","url":"http://essaim_openwebui:8080/health"}'),
+  ('service',   'Paperless',                      '{"type":"http","url":"http://paperless_app:8000/api/","codes_ok":[200,401,403]}')
 ) as x(couche, nom, sonde)
 where e.couche = x.couche and e.nom = x.nom
   and e.sonde is distinct from x.sonde::jsonb;
 
--- Restent sans sonde, faute d'adresse de santé connue : Open WebUI (essaim-webui), Paperless.
--- Exemple, une fois l'adresse vérifiée depuis le conteneur n8n :
---   update pilotage.element set sonde = '{"type":"http","url":"http://<conteneur>:<port>/health"}'
---   where couche = 'service' and nom = 'Paperless';
+-- Open WebUI et Paperless sont appelés par leur nom de conteneur : le conteneur n8n
+-- doit partager un réseau Docker avec essaim_openwebui et paperless_app.
+-- Paperless n'a pas de route de santé publique : /api/ sans jeton répond 401 ou 403,
+-- ce qui prouve que l'application tourne. Un 5xx ou l'absence de réponse donne erreur.
 
 commit;
