@@ -74,3 +74,20 @@ curl -s http://127.0.0.1:8088/api/pilotage | head -c 600
 Une ré-exécution n'écrase pas les données déjà présentes (`on conflict do nothing`) :
 corriger un élément se fait par `UPDATE` sur `pilotage.element`.
 
+
+## Sondes (phase 3)
+
+Workflow n8n « Sonde pilotage » (source : `n8n/sonde-pilotage.js`, SDK n8n), toutes les
+15 minutes. Il lit `pilotage.element` où `sonde` est renseigné, mesure chaque élément et
+écrit `derniere_execution` et `dernier_statut`. Une sonde qui ne peut pas mesurer écrit
+une ligne `source = 'pilotage'` dans `ops_log`. Configuration des sondes : `pilotage_sondes.sql`.
+
+```
+docker exec -i ubm_postgres psql -v ON_ERROR_STOP=1 -U ubm_user -d ubm_datas < pilotage_sondes.sql
+# pas de redémarrage PostgREST : aucune structure ne change
+```
+
+Credentials n8n nécessaires : « UBM Postgres (pilotage_writer) » (rôle `pilotage_writer`,
+base `ubm_datas`, hôte `ubm_postgres`), « n8n API (sonde pilotage) » (Header Auth,
+`X-N8N-API-KEY`), plus les existants « UBM Postgres (ops_writer) », « PISTE Légifrance UBM »
+et « Albert API Bearer Token ».
