@@ -7,6 +7,7 @@ const ALBERT = { id: 'jWadyeawS2RjtL8V', name: 'Albert API Bearer Token' };
 const N8N_API = newCredential('n8n API (sonde pilotage)');
 
 const HTTP_OPTIONS = { timeout: 10000, response: { response: { fullResponse: true, neverError: true } } };
+const HTTP_OPTIONS_LENT = { timeout: 30000, response: { response: { fullResponse: true, neverError: true } } };
 
 const toutesLes15Minutes = trigger({
   type: 'n8n-nodes-base.scheduleTrigger',
@@ -96,7 +97,7 @@ const pingAlbert = node({
       url: 'https://albert.api.etalab.gouv.fr/v1/collections?limit=1',
       authentication: 'genericCredentialType',
       genericAuthType: 'httpBearerAuth',
-      options: HTTP_OPTIONS
+      options: HTTP_OPTIONS_LENT
     },
     credentials: { httpBearerAuth: ALBERT },
     onError: 'continueRegularOutput',
@@ -149,7 +150,7 @@ const evaluerSante = node({
   output: [{ id: 24, nom: 'API PISTE (Légifrance)', type: 'piste', action: 'maj', derniere_execution: '2026-12-09T16:00:00Z', dernier_statut: 'ok', message: '' }]
 });
 
-const CODE_RECOLTE = "const s = $('Lire les sondes').item.json;\nconst r = $json;\nconst base = { id: s.id, nom: s.nom, type: s.sonde.type };\nif (r.statusCode !== 200 || !Array.isArray(r.body)) {\n  return { json: { ...base, action: 'journal', message: 'Lecture de /api/recolte impossible : ' + (r.statusCode ? 'HTTP ' + r.statusCode : ((r.error && r.error.message) || 'pas de réponse')) } };\n}\nconst row = r.body.find((x) => x.source_key === s.sonde.source_key);\nif (!row || !row.derniere_recolte) {\n  return { json: { ...base, action: 'journal', message: 'Source ' + s.sonde.source_key + ' absente de recolte_stats ou jamais récoltée' } };\n}\nconst erreur = /err|fail|echec|échec/i.test(row.dernier_run_status || '');\nreturn { json: { ...base, action: 'maj', derniere_execution: row.derniere_recolte, dernier_statut: erreur ? 'erreur' : 'ok', message: '' } };";
+const CODE_RECOLTE = "const s = $('Lire les sondes').item.json;\nconst r = $json;\nconst base = { id: s.id, nom: s.nom, type: s.sonde.type };\nif (r.statusCode !== 200 || !Array.isArray(r.body)) {\n  return { json: { ...base, action: 'journal', message: 'Lecture de /api/recolte impossible : ' + (r.statusCode ? 'HTTP ' + r.statusCode : ((r.error && r.error.message) || 'pas de réponse')) } };\n}\nconst row = r.body.find((x) => x.source_key === s.sonde.source_key);\nif (!row || !row.derniere_recolte) {\n  return { json: { ...base, action: 'journal', message: 'Source ' + s.sonde.source_key + ' absente de recolte_stats ou jamais récoltée' } };\n}\nconst erreur = /err|fail|echec|échec/i.test(row.dernier_run_status || '');\nreturn { json: { ...base, action: 'maj', derniere_execution: row.derniere_recolte, dernier_statut: erreur ? 'erreur' : 'ok', message: erreur ? 'Dernier run en erreur : ' + row.dernier_run_status : '' } };";
 
 const evaluerRecolte = node({
   type: 'n8n-nodes-base.code',
@@ -162,7 +163,7 @@ const evaluerRecolte = node({
   output: [{ id: 10, nom: 'Récolte des PV du CA', type: 'recolte_stats', action: 'maj', derniere_execution: '2026-08-28T13:39:49Z', dernier_statut: 'ok', message: '' }]
 });
 
-const CODE_EXECUTION = "const s = $('Lire les sondes').item.json;\nconst r = $json;\nconst base = { id: s.id, nom: s.nom, type: s.sonde.type };\nif (r.statusCode !== 200 || !r.body || !Array.isArray(r.body.data)) {\n  return { json: { ...base, action: 'journal', message: 'API n8n illisible : ' + (r.statusCode ? 'HTTP ' + r.statusCode : ((r.error && r.error.message) || 'pas de réponse')) } };\n}\nconst e = r.body.data[0];\nif (!e) return { json: { ...base, action: 'rien', message: 'Aucune exécution conservée par n8n' } };\nconst enCours = e.status === 'running' || e.status === 'waiting' || e.status === 'new';\nconst ok = e.status === 'success' || enCours;\nreturn { json: { ...base, action: 'maj', derniere_execution: e.stoppedAt || e.startedAt, dernier_statut: ok ? 'ok' : 'erreur', message: '' } };";
+const CODE_EXECUTION = "const s = $('Lire les sondes').item.json;\nconst r = $json;\nconst base = { id: s.id, nom: s.nom, type: s.sonde.type };\nif (r.statusCode !== 200 || !r.body || !Array.isArray(r.body.data)) {\n  return { json: { ...base, action: 'journal', message: 'API n8n illisible : ' + (r.statusCode ? 'HTTP ' + r.statusCode : ((r.error && r.error.message) || 'pas de réponse')) } };\n}\nconst e = r.body.data[0];\nif (!e) return { json: { ...base, action: 'rien', message: 'Aucune exécution conservée par n8n' } };\nconst enCours = e.status === 'running' || e.status === 'waiting' || e.status === 'new';\nconst ok = e.status === 'success' || enCours;\nreturn { json: { ...base, action: 'maj', derniere_execution: e.stoppedAt || e.startedAt, dernier_statut: ok ? 'ok' : 'erreur', message: ok ? '' : 'Dernière exécution n8n au statut ' + e.status } };";
 
 const evaluerExecution = node({
   type: 'n8n-nodes-base.code',
@@ -240,9 +241,12 @@ const aJournaliser = ifElse({
     name: 'Erreur de sonde ?',
     parameters: {
       conditions: {
-        options: { caseSensitive: true, leftValue: '', typeValidation: 'strict' },
-        conditions: [{ leftValue: expr('{{ $json.action }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'journal' }],
-        combinator: 'and'
+        options: { caseSensitive: true, leftValue: '', typeValidation: 'loose' },
+        conditions: [
+          { leftValue: expr('{{ $json.action }}'), operator: { type: 'string', operation: 'equals' }, rightValue: 'journal' },
+          { leftValue: expr("{{ $json.dernier_statut || '' }}"), operator: { type: 'string', operation: 'equals' }, rightValue: 'erreur' }
+        ],
+        combinator: 'or'
       }
     },
     position: [1480, 550]
@@ -266,7 +270,7 @@ const journaliser = node({
 });
 
 const note = sticky(
-  "## Sonde pilotage\nLit les éléments de pilotage.element dont la colonne sonde est renseignée, mesure chacun selon son type et écrit derniere_execution et dernier_statut. Une sonde qui ne peut pas mesurer (API injoignable, source absente) n'écrit rien sur l'élément et laisse une ligne source = 'pilotage' dans ops_log.\nConfiguration des sondes : pilotage_sondes.sql (dépôt protazelbaze/dash).",
+  "## Sonde pilotage\nLit les éléments de pilotage.element dont la colonne sonde est renseignée, mesure chacun selon son type et écrit derniere_execution et dernier_statut. Une sonde qui ne peut pas mesurer (API injoignable, source absente) n'écrit rien sur l'élément et laisse une ligne source = 'pilotage' dans ops_log. Une mesure en erreur est écrite sur l'élément et sa raison va aussi dans ops_log.\nConfiguration des sondes : pilotage_sondes.sql (dépôt protazelbaze/dash).",
   [lireSondes, parType],
   { color: 4 }
 );
@@ -288,6 +292,7 @@ export default workflow('sonde-pilotage', 'Sonde pilotage')
   .add(n8nRepond).to(mesureObtenue)
   .add(typeInconnu).to(mesureObtenue)
   .add(mesureObtenue
-    .onTrue(ecrireMesure)
-    .onFalse(aJournaliser.onTrue(journaliser)))
+    .onTrue([ecrireMesure, aJournaliser])
+    .onFalse(aJournaliser))
+  .add(aJournaliser.onTrue(journaliser))
   .add(note);
