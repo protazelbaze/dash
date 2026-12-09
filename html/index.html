@@ -247,6 +247,33 @@
   .log .line.ok b { color: var(--ok); }
   .log .line.err b { color: var(--err); }
   .log .empty { color: var(--muted); opacity: .85; }
+
+  /* Explorateur Albert */
+  .fil { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
+  .fil a { color: var(--accent); text-decoration: none; }
+  .fil a:hover { text-decoration: underline; }
+  .fil b { color: var(--text); }
+  .albar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .albar input, .albar select {
+    font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--border);
+    border-radius: 9px; background: var(--panel); color: var(--text);
+  }
+  .albar input[type="search"] { min-width: 240px; }
+  .albar button { padding: 7px 12px; font-size: 13px; }
+  .albar .sp { flex: 1; }
+  table.inv td.num, table.inv th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.inv tr.go { cursor: pointer; }
+  table.inv tr.go:hover td { background: var(--panel-2); }
+  table.inv tr.go a { color: inherit; text-decoration: none; }
+  .pager { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13.5px; color: var(--muted); }
+  .pager button { padding: 6px 11px; font-size: 13px; }
+  .pager input { width: 90px; font: inherit; font-size: 13.5px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); color: var(--text); }
+  .passage { padding: 12px 16px; border-bottom: 1px solid var(--border-soft); }
+  .passage:last-child { border-bottom: 0; }
+  .passage .ph { font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+  .passage .txt { font-size: 13.5px; white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+  .passage details summary { cursor: pointer; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .passage pre { font-size: 12px; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -374,6 +401,7 @@
     { id: "stocks", couche: "stock", label: "Stocks", noun: "Stocks", views: [
       { id: "collections", label: "Collections" },
       { id: "fraicheur", label: "Fraîcheur" },
+      { id: "albert", label: "Explorateur Albert" },
       { id: "volumes", label: "Volumes", spec: ["Nombre de documents et de passages par collection", "Évolution dans le temps", "Taille et coût de stockage"],
         manque: "Aucun volume n'est mesuré aujourd'hui. Il faut une table d'historique des mesures et une sonde qui compte les documents des collections Albert et de Paperless. Ce travail touche la base et le workflow n8n : il est proposé à part." }
     ] },
@@ -593,7 +621,7 @@
     var m = (location.hash || "").replace(/^#\/?/, "").split("/");
     var layer = LAYERS.filter(function (l) { return l.id === m[0]; })[0] || LAYERS[0];
     var view = layer.views.filter(function (v) { return v.id === m[1]; })[0] || layer.views[0] || null;
-    return { layer: layer, view: view };
+    return { layer: layer, view: view, rest: m.slice(2) };
   }
 
   function renderNav(r, els) {
@@ -904,6 +932,281 @@
            tableau(["Service", "Projet", "Limite connue", "Consommation du mois", "Refus pour quota (30 j)", "État"], rows);
   }
 
+  // ---------- Stocks > Explorateur Albert ----------
+  // Lecture seule des collections, documents et passages du RAG Albert, par le webhook n8n dash-albert.
+  // La clé Albert reste dans n8n. Adresses : #/stocks/albert, .../c<collection>/p<page>, .../c<collection>/d<document>/p<page>.
+  var ALB_API = "/api/dash-albert";
+  var ALB_DOCS_PAGE = 50, ALB_PASS_PAGE = 10, ALB_COLS_MAX_PAGES = 30;
+  var ALB_VIS = { private: "Privée", public: "Publique" };
+  var alb = {
+    cols: null, colsErr: null, colsAt: null, colsLoading: false, colsTronque: false,
+    filtre: "", visi: "toutes", tri: "documents",
+    col: {}, docs: {}, doc: {}, pass: {},
+    nom: "", nomCol: null, ordre: "id.asc", version: 0
+  };
+  var albVu = "";
+
+  function albNum(v) { return v == null || v === "" || isNaN(Number(v)) ? "-" : Number(v).toLocaleString("fr-FR"); }
+  function albDate(v) {
+    if (v == null || v === "") return "-";
+    var n = Number(v);
+    var d = isNaN(n) ? new Date(v) : new Date(n < 1e11 ? n * 1000 : n);
+    return isNaN(d.getTime()) ? esc(v) : dmy(d) + '<span class="sub">' + hms(d) + "</span>";
+  }
+  function albListe(j) {
+    if (Array.isArray(j)) return j;
+    if (j && Array.isArray(j.data)) return j.data;
+    return [];
+  }
+  function albHref(c, d, p) {
+    return "#/stocks/albert" + (c != null ? "/c" + c : "") + (d != null ? "/d" + d : "") + (p > 1 ? "/p" + p : "");
+  }
+  function albParse(rest) {
+    var o = { c: null, d: null, p: 1 };
+    (rest || []).forEach(function (seg) {
+      var m = /^([cdp])(\d{1,15})$/.exec(seg || "");
+      if (m) o[m[1]] = Number(m[2]);
+    });
+    if (!o.p || o.p < 1) o.p = 1;
+    return o;
+  }
+
+  async function albGet(params) {
+    var qs = Object.keys(params).filter(function (k) { return params[k] !== "" && params[k] != null; })
+      .map(function (k) { return k + "=" + encodeURIComponent(params[k]); }).join("&");
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var t = ctrl ? setTimeout(function () { ctrl.abort(); }, 45000) : null;
+    try {
+      var res = await fetch(ALB_API + "?" + qs, { headers: { "Accept": "application/json" }, cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+      var txt = await res.text(), j = null;
+      try { j = JSON.parse(txt); } catch (e) {}
+      if (!res.ok) {
+        var m = j && (j.erreur || j.detail || j.message);
+        if (m && typeof m === "object") m = JSON.stringify(m);
+        if (res.status === 404 && !j) m = "webhook dash-albert absent ou inactif dans n8n";
+        throw new Error("HTTP " + res.status + (m ? " : " + String(m).slice(0, 200) : ""));
+      }
+      if (j === null) throw new Error("réponse illisible");
+      return j;
+    } catch (e) {
+      if (e.name === "AbortError") throw new Error("délai dépassé (45 s)");
+      throw e;
+    } finally { if (t) clearTimeout(t); }
+  }
+  // Charge une entrée de cache une seule fois, puis redessine.
+  function albCharge(cache, key, fn) {
+    var e = cache[key];
+    if (e && (e.data || e.loading || e.err)) return e;
+    e = cache[key] = { loading: true, data: null, err: null };
+    fn().then(function (d) { e.data = d; }, function (err) { e.err = err.message || String(err); })
+        .then(function () { e.loading = false; alb.version++; render(); });
+    return e;
+  }
+
+  async function albChargerCollections() {
+    if (alb.colsLoading) return;
+    alb.colsLoading = true; alb.colsErr = null; alb.version++; render();
+    try {
+      var tout = [], page = 0, lot;
+      do {
+        lot = albListe(await albGet({ vue: "collections", offset: page * 100, limit: 100 }));
+        tout = tout.concat(lot);
+        page++;
+      } while (lot.length === 100 && page < ALB_COLS_MAX_PAGES);
+      alb.colsTronque = lot.length === 100;
+      alb.cols = tout; alb.colsAt = new Date();
+      tout.forEach(function (c) { if (c && c.id != null) alb.col[c.id] = { data: c, err: null, loading: false }; });
+    } catch (e) {
+      alb.colsErr = e.message || String(e);
+    } finally {
+      alb.colsLoading = false; alb.version++; render();
+    }
+  }
+
+  function albErreur(msg, quoi) {
+    return '<div class="placeholder"><b>Lecture ' + esc(quoi) + " impossible.</b><br>" + esc(msg) +
+           '<br><button type="button" class="link-btn" data-alb="relire">Réessayer</button></div>';
+  }
+  function albFil(parts) {
+    return '<div class="fil" role="navigation" aria-label="Chemin">' + parts.map(function (p, i) {
+      return (i ? "<span>›</span>" : "") + (p[1] ? '<a href="' + p[1] + '">' + esc(p[0]) + "</a>" : "<b>" + esc(p[0]) + "</b>");
+    }).join("") + "</div>";
+  }
+  function albPager(page, nbPages, pleine, base) {
+    var avant = page > 1, apres = nbPages ? page < nbPages : pleine;
+    function b(txt, p, on) { return '<button type="button" data-alb-page="' + p + '"' + (on ? "" : " disabled") + ">" + txt + "</button>"; }
+    return '<div class="pager" data-alb-base="' + esc(base) + '">' + b("« Première", 1, avant) + b("‹ Précédente", page - 1, avant) +
+           "<span>Page " + albNum(page) + (nbPages ? " sur " + albNum(nbPages) : "") + "</span>" +
+           b("Suivante ›", page + 1, apres) + (nbPages ? b("Dernière »", nbPages, apres) : "") +
+           (nbPages > 2 ? '<label>Aller à <input type="number" min="1" max="' + nbPages + '" id="alb-aller" value="' + page + '"></label>' : "") +
+           "</div>";
+  }
+
+  function albVueCollections() {
+    if (!alb.cols && !alb.colsLoading && !alb.colsErr) albChargerCollections();
+    if (!alb.cols) {
+      return albFil([["Collections Albert"]]) +
+             (alb.colsErr ? albErreur(alb.colsErr, "des collections") : '<div class="placeholder">Lecture des collections Albert…</div>');
+    }
+    var f = alb.filtre.trim().toLowerCase();
+    var rs = alb.cols.filter(function (c) {
+      if (alb.visi !== "toutes" && c.visibility !== alb.visi) return false;
+      if (!f) return true;
+      return (String(c.name || "") + " " + String(c.description || "") + " " + c.id).toLowerCase().indexOf(f) >= 0;
+    });
+    var tris = {
+      documents: function (a, b) { return (b.documents || 0) - (a.documents || 0); },
+      nom: function (a, b) { return String(a.name || "").localeCompare(String(b.name || ""), "fr"); },
+      maj: function (a, b) { return (Number(b.updated) || 0) - (Number(a.updated) || 0); },
+      id: function (a, b) { return a.id - b.id; }
+    };
+    rs.sort(tris[alb.tri] || tris.documents);
+    var totDocs = rs.reduce(function (s, c) { return s + (Number(c.documents) || 0); }, 0);
+    var totTaille = rs.reduce(function (s, c) { return s + (Number(c.size) || 0); }, 0);
+    var rows = rs.map(function (c) {
+      var h = albHref(c.id);
+      return '<tr class="go" data-href="' + h + '"><td class="nm"><a href="' + h + '">' + esc(c.name || "(sans nom)") + "</a>" +
+             (c.description ? '<span class="sub">' + esc(c.description) + "</span>" : "") + "</td>" +
+             '<td class="num">' + esc(c.id) + "</td><td>" + esc(ALB_VIS[c.visibility] || c.visibility || "-") + "</td>" +
+             '<td class="num">' + albNum(c.documents) + '</td><td class="num">' + albNum(c.size) + "</td>" +
+             "<td>" + albDate(c.updated) + "</td></tr>";
+    }).join("");
+    return albFil([["Collections Albert"]]) +
+      intro("Contenu du RAG Albert vu avec la clé du credential n8n « Albert API Bearer Token » : collections privées de ce compte et collections publiques visibles. Cliquer une collection pour voir ses documents, puis un document pour lire ses passages. Lecture seule." +
+            (alb.colsTronque ? " Liste arrêtée à " + albNum(alb.cols.length) + " collections." : "")) +
+      '<div class="albar">' +
+        '<input type="search" id="alb-filtre" placeholder="Filtrer par nom, description ou numéro" value="' + esc(alb.filtre) + '">' +
+        '<select id="alb-visi" aria-label="Visibilité">' + [["toutes", "Toutes"], ["private", "Privées"], ["public", "Publiques"]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (alb.visi === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select>" +
+        '<select id="alb-tri" aria-label="Tri">' + [["documents", "Plus de documents d'abord"], ["nom", "Nom"], ["maj", "Mises à jour récentes"], ["id", "Numéro"]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (alb.tri === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select>" +
+        '<span class="sp"></span><span class="sub" style="margin:0">' + (alb.colsAt ? "Lu à " + hms(alb.colsAt) : "") + "</span>" +
+        '<button type="button" data-alb="relire"' + (alb.colsLoading ? ' class="busy" disabled' : "") + ">Relire</button>" +
+      "</div>" +
+      (alb.colsErr ? '<p class="intro alerte">Dernière relecture impossible : ' + esc(alb.colsErr) + "</p>" : "") +
+      '<div class="conv">' +
+        '<div class="card"><div class="n">' + albNum(rs.length) + '</div><div class="t">Collections</div><div class="d">sur ' + albNum(alb.cols.length) + " lues</div></div>" +
+        '<div class="card"><div class="n">' + albNum(totDocs) + '</div><div class="t">Documents</div><div class="d">somme des collections affichées</div></div>' +
+        '<div class="card"><div class="n">' + albNum(totTaille) + '</div><div class="t">Taille</div><div class="d">champ size d\'Albert (jetons)</div></div>' +
+      "</div>" +
+      '<div class="tbox"><table class="inv"><thead><tr><th>Collection</th><th class="num">Numéro</th><th>Visibilité</th><th class="num">Documents</th><th class="num">Taille</th><th>Mise à jour</th></tr></thead><tbody>' +
+      rows + "</tbody></table>" + (rs.length ? "" : '<div class="placeholder" style="border:0">Aucune collection pour ce filtre.</div>') + "</div>";
+  }
+
+  function albCollection(id) {
+    var e = alb.col[id];
+    if (!e || (!e.data && !e.loading && !e.err)) e = albCharge(alb.col, id, function () { return albGet({ vue: "collection", collection: id }); });
+    return e;
+  }
+
+  function albVueDocuments(cid, page) {
+    if (alb.nomCol !== cid) { alb.nom = ""; alb.nomCol = cid; }
+    var ce = albCollection(cid), c = ce.data;
+    var nomCol = c ? (c.name || "Collection " + cid) : "Collection " + cid;
+    var ord = alb.ordre.split(".");
+    var key = [cid, page, alb.nom, alb.ordre].join("|");
+    var de = albCharge(alb.docs, key, function () {
+      return albGet({ vue: "documents", collection: cid, offset: (page - 1) * ALB_DOCS_PAGE, limit: ALB_DOCS_PAGE, name: alb.nom, order_by: ord[0], order_direction: ord[1] });
+    });
+    var nbPages = c && !alb.nom ? Math.max(1, Math.ceil((Number(c.documents) || 0) / ALB_DOCS_PAGE)) : 0;
+    var docs = de.data ? albListe(de.data) : [];
+    var entete = c ? '<div class="conv">' +
+        '<div class="card"><div class="n">' + albNum(c.documents) + '</div><div class="t">Documents</div><div class="d">' + esc(ALB_VIS[c.visibility] || c.visibility || "") + " · n° " + esc(c.id) + "</div></div>" +
+        '<div class="card"><div class="n">' + albNum(c.size) + '</div><div class="t">Taille</div><div class="d">jetons, selon Albert</div></div>' +
+        '<div class="card"><div class="t">Dates</div><div class="d">Créée le ' + albDate(c.created).replace(/<span class="sub">/, " à ").replace("</span>", "") +
+          "<br>Mise à jour le " + albDate(c.updated).replace(/<span class="sub">/, " à ").replace("</span>", "") + "</div></div>" +
+      "</div>" + (c.description ? intro(c.description) : "")
+      : (ce.err ? '<p class="intro alerte">Fiche de la collection illisible : ' + esc(ce.err) + "</p>" : "");
+    var corps;
+    if (de.err) corps = albErreur(de.err, "des documents");
+    else if (!de.data) corps = '<div class="placeholder">Lecture des documents…</div>';
+    else {
+      var rows = docs.map(function (d) {
+        var h = albHref(cid, d.id);
+        return '<tr class="go" data-href="' + h + '"><td class="nm"><a href="' + h + '">' + esc(d.name || "(sans nom)") + "</a></td>" +
+               '<td class="num">' + esc(d.id) + '</td><td class="num">' + albNum(d.chunks) + '</td><td class="num">' + albNum(d.size) + "</td>" +
+               "<td>" + albDate(d.created) + "</td></tr>";
+      });
+      corps = '<div class="tbox"><table class="inv"><thead><tr><th>Document</th><th class="num">Numéro</th><th class="num">Passages</th><th class="num">Taille</th><th>Déposé le</th></tr></thead><tbody>' +
+              rows.join("") + "</tbody></table>" +
+              (docs.length ? "" : '<div class="placeholder" style="border:0">' + (page > 1 ? "Aucun document sur cette page." : "Aucun document" + (alb.nom ? " pour ce nom." : " dans cette collection.")) + "</div>") +
+              "</div>";
+    }
+    return albFil([["Collections Albert", albHref()], [nomCol]]) + entete +
+      '<div class="albar">' +
+        '<input type="search" id="alb-nom" placeholder="Chercher un nom de document (Entrée)" value="' + esc(alb.nom) + '">' +
+        '<select id="alb-ordre" aria-label="Ordre">' + [["id.asc", "Numéro croissant"], ["id.desc", "Numéro décroissant"], ["name.asc", "Nom A à Z"], ["name.desc", "Nom Z à A"], ["created.desc", "Déposés récemment"], ["created.asc", "Déposés anciennement"]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (alb.ordre === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select>" +
+        '<span class="sp"></span><span class="sub" style="margin:0">' + ALB_DOCS_PAGE + " par page" + (alb.nom ? ", filtre appliqué par Albert" : "") + "</span>" +
+      "</div>" +
+      albPager(page, nbPages, docs.length === ALB_DOCS_PAGE, albHref(cid)) + corps +
+      (docs.length > 10 ? albPager(page, nbPages, docs.length === ALB_DOCS_PAGE, albHref(cid)) : "");
+  }
+
+  function albVueDocument(cid, did, page) {
+    var ce = albCollection(cid), c = ce.data;
+    var de = albCharge(alb.doc, did, function () { return albGet({ vue: "document", document: did }); });
+    var d = de.data;
+    var pk = did + "|" + page;
+    var pe = albCharge(alb.pass, pk, function () { return albGet({ vue: "passages", document: did, offset: (page - 1) * ALB_PASS_PAGE, limit: ALB_PASS_PAGE }); });
+    var nbPages = d && d.chunks ? Math.max(1, Math.ceil(Number(d.chunks) / ALB_PASS_PAGE)) : 0;
+    var fiche = d ? '<div class="conv">' +
+        '<div class="card"><div class="n">' + albNum(d.chunks) + '</div><div class="t">Passages</div><div class="d">document n° ' + esc(d.id) + "</div></div>" +
+        '<div class="card"><div class="n">' + albNum(d.size) + '</div><div class="t">Taille</div><div class="d">jetons, selon Albert</div></div>' +
+        '<div class="card"><div class="t">Déposé le</div><div class="d">' + albDate(d.created).replace(/<span class="sub">/, " à ").replace("</span>", "") + "</div></div>" +
+      "</div>"
+      : (de.err ? albErreur(de.err, "du document") : '<div class="placeholder">Lecture du document…</div>');
+    var corps;
+    if (pe.err) corps = albErreur(pe.err, "des passages");
+    else if (!pe.data) corps = '<div class="placeholder">Lecture des passages…</div>';
+    else {
+      var ps = albListe(pe.data);
+      corps = '<div class="list">' + (ps.length ? ps.map(function (p, i) {
+        var txt = String(p.content != null ? p.content : (p.text != null ? p.text : ""));
+        var court = txt.length > 700 ? txt.slice(0, 700) + "…" : txt;
+        var meta = p.metadata && typeof p.metadata === "object" && Object.keys(p.metadata).length ? p.metadata : null;
+        return '<div class="passage"><div class="ph">Passage ' + albNum((page - 1) * ALB_PASS_PAGE + i + 1) + (p.id != null ? " · n° " + esc(p.id) : "") + "</div>" +
+               '<div class="txt">' + esc(court) + "</div>" +
+               (txt.length > 700 ? "<details><summary>Lire tout le passage (" + albNum(txt.length) + ' caractères)</summary><div class="txt">' + esc(txt) + "</div></details>" : "") +
+               (meta ? "<details><summary>Métadonnées</summary><pre>" + esc(JSON.stringify(meta, null, 2)) + "</pre></details>" : "") +
+               "</div>";
+      }).join("") : '<div class="passage"><div class="ph">Aucun passage sur cette page.</div></div>') + "</div>";
+    }
+    var nomCol = c ? (c.name || "Collection " + cid) : "Collection " + cid;
+    return albFil([["Collections Albert", albHref()], [nomCol, albHref(cid)], [d ? (d.name || "Document " + did) : "Document " + did]]) +
+      fiche + '<h4 class="sec">Passages indexés</h4>' +
+      albPager(page, nbPages, pe.data && albListe(pe.data).length === ALB_PASS_PAGE, albHref(cid, did)) + corps;
+  }
+
+  function renderAlbert(rest) {
+    var o = albParse(rest);
+    var cle = (rest || []).join("/") + "#" + alb.version;
+    if (albVu === cle && viewEl.querySelector("#alb")) return;
+    var foc = document.activeElement, focId = foc && foc.id && /^alb-/.test(foc.id) ? foc.id : null;
+    var sel = focId && foc.selectionStart != null ? [foc.selectionStart, foc.selectionEnd] : null;
+    var html;
+    if (o.c == null) html = albVueCollections();
+    else if (o.d == null) html = albVueDocuments(o.c, o.p);
+    else html = albVueDocument(o.c, o.d, o.p);
+    albVu = (rest || []).join("/") + "#" + alb.version;
+    viewEl.innerHTML = '<div class="vue" id="alb">' + html + "</div>";
+    if (focId && $(focId)) { var el = $(focId); el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) {} }
+  }
+  function albRedessine() { alb.version++; render(); }
+  function albAllerPage(base, p) {
+    p = Math.max(1, parseInt(p, 10) || 1);
+    var cible = base + (p > 1 ? "/p" + p : "");
+    if (location.hash === cible) albRedessine(); else location.hash = cible;
+  }
+  function albRelire() {
+    var o = albParse(route().rest);
+    if (o.c == null) { albChargerCollections(); return; }
+    delete alb.col[o.c];
+    if (o.d == null) Object.keys(alb.docs).forEach(function (k) { if (k.indexOf(o.c + "|") === 0) delete alb.docs[k]; });
+    else { delete alb.doc[o.d]; Object.keys(alb.pass).forEach(function (k) { if (k.indexOf(o.d + "|") === 0) delete alb.pass[k]; }); }
+    albRedessine();
+  }
+
   var VUES = {
     calendrier: vueCalendrier, erreurs: vueErreurs, fraicheur: vueFraicheur,
     doublons: vueDoublons, acces: vueAcces, quotas: vueQuotas
@@ -918,7 +1221,11 @@
     document.title = r.layer.label + " · Pilotage UBM";
 
     var html;
-    if (!reads.pilotage.data) {
+    if (r.view && r.view.id === "albert") {
+      renderAlbert(r.rest);
+      viewEl.classList.remove("stale");
+      html = null;
+    } else if (!reads.pilotage.data) {
       html = '<div class="placeholder">' + (reads.pilotage.error ? "Inventaire indisponible." : "Lecture de l'inventaire en cours…") + "</div>";
     } else if (!r.layer.couche) {
       html = renderOverview(els);
@@ -929,8 +1236,11 @@
     } else {
       html = renderTable(r.layer.couche, els);
     }
-    viewEl.innerHTML = html;
-    viewEl.classList.toggle("stale", !!(reads.pilotage.error || reads.liens.error));
+    if (html !== null) {
+      albVu = "";
+      viewEl.innerHTML = html;
+      viewEl.classList.toggle("stale", !!(reads.pilotage.error || reads.liens.error));
+    }
 
     var docsiaVisible = projet === "tous" || projet === "docsia";
     var isMain = r.view && r.view === r.layer.views[0];
@@ -1136,7 +1446,27 @@
     render();
   });
   viewEl.addEventListener("click", function (ev) {
-    if (ev.target.closest("#btn-issues")) { onlyIssues = !onlyIssues; render(); }
+    if (ev.target.closest("#btn-issues")) { onlyIssues = !onlyIssues; render(); return; }
+    var bp = ev.target.closest("button[data-alb-page]");
+    if (bp) { albAllerPage(bp.closest(".pager").getAttribute("data-alb-base"), bp.getAttribute("data-alb-page")); return; }
+    if (ev.target.closest('[data-alb="relire"]')) { albRelire(); return; }
+    var tr = ev.target.closest("tr.go[data-href]");
+    if (tr && !ev.target.closest("a")) location.hash = tr.getAttribute("data-href");
+  });
+  viewEl.addEventListener("input", function (ev) {
+    if (ev.target.id === "alb-filtre") { alb.filtre = ev.target.value; albRedessine(); }
+  });
+  viewEl.addEventListener("change", function (ev) {
+    var id = ev.target.id;
+    if (id === "alb-visi") { alb.visi = ev.target.value; albRedessine(); }
+    else if (id === "alb-tri") { alb.tri = ev.target.value; albRedessine(); }
+    else if (id === "alb-ordre") { alb.ordre = ev.target.value; albAllerPage(albHref(albParse(route().rest).c), 1); }
+    else if (id === "alb-aller") { albAllerPage(ev.target.closest(".pager").getAttribute("data-alb-base"), ev.target.value); }
+  });
+  viewEl.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter") return;
+    if (ev.target.id === "alb-nom") { alb.nom = ev.target.value.trim().slice(0, 200); albAllerPage(albHref(albParse(route().rest).c), 1); }
+    else if (ev.target.id === "alb-aller") { albAllerPage(ev.target.closest(".pager").getAttribute("data-alb-base"), ev.target.value); }
   });
   window.addEventListener("hashchange", render);
 

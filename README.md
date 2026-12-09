@@ -23,6 +23,9 @@ en interne :
 
 - `/api/<nom>`  -> `http://n8n:5678/webhook/<nom>` (actions ; webhooks n8n).
 - `/api/log`    -> PostgREST -> vue `api.ops_log` (journal, lecture seule).
+- `/api/dash-albert?vue=...` -> webhook n8n « Explorateur Albert » (`n8n/explorateur-albert.js`),
+  relais en lecture seule vers l'API Albert : la clé reste dans le credential n8n.
+  Vues : `collections`, `collection`, `documents`, `document`, `passages`.
 
 Aucun webhook n8n ni base exposés au navigateur, aucun secret dans le JS, une
 seule policy Cloudflare Access devant.
