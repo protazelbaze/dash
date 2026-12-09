@@ -20,6 +20,7 @@
     --warn-soft: #f6efd8;
     --ok: #2f6f5b;
     --err: #a23b34;
+    --err-soft: #f8e5e3;
     --shadow: 0 1px 2px rgba(20,25,35,.06), 0 4px 16px rgba(20,25,35,.05);
     --radius: 12px;
   }
@@ -38,6 +39,7 @@
       --warn-soft: #2a2616;
       --ok: #4c9d84;
       --err: #d97a72;
+      --err-soft: #2e1d1c;
       --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35);
     }
   }
@@ -136,6 +138,21 @@
   .log .line.err b { color: var(--err); }
   .log .empty { color: var(--muted); opacity: .8; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .status { font-size: 12.5px; color: var(--muted); display: flex; gap: 10px; align-items: baseline; }
+  .status.err #upd { color: var(--err); font-weight: 600; }
+  .status .link-btn { font-size: 12.5px; padding: 0; }
+  .banner {
+    margin: -8px 0 20px; padding: 12px 14px; border-radius: 9px;
+    background: var(--err-soft); color: var(--err); border: 1px solid var(--err);
+    font-size: 13.5px;
+  }
+  .banner b { font-weight: 650; }
+  .stale .m-val, .stale .stat .n { opacity: .5; }
+  .src + .src { margin-top: 14px; }
+  .src h3 { font-size: 13.5px; margin: 0 0 2px; font-weight: 650; }
+  .src h3 code { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .rc-actions { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .rc-actions .lead { margin: 0; }
   footer { margin-top: 26px; font-size: 12px; color: var(--muted); }
 </style>
 </head>
@@ -148,7 +165,13 @@
       <span class="tag">interne</span>
     </div>
     <div class="env">Université Bordeaux-Montaigne · pilotage récolte &amp; ingestion IA</div>
+    <div class="status" id="status">
+      <span id="upd">Pas encore lu</span>
+      <button class="link-btn" id="btn-refresh" type="button">Actualiser</button>
+    </div>
   </header>
+
+  <div class="banner" id="banner" role="alert" hidden></div>
 
   <div class="grid">
 
@@ -157,9 +180,9 @@
       <h2>Statut DOCSIA</h2>
       <p class="lead">Volumétrie du corpus (Paperless, embeddings, tags).</p>
       <div class="stats">
-        <div class="stat"><div class="n" id="st-docs">—</div><div class="l">Documents</div></div>
-        <div class="stat"><div class="n" id="st-emb">—</div><div class="l">Embeddings</div></div>
-        <div class="stat"><div class="n" id="st-tags">—</div><div class="l">Tagués</div></div>
+        <div class="stat"><div class="n" id="st-docs">-</div><div class="l">Documents</div></div>
+        <div class="stat"><div class="n" id="st-emb">-</div><div class="l">Embeddings</div></div>
+        <div class="stat"><div class="n" id="st-tags">-</div><div class="l">Tagués</div></div>
       </div>
       <div class="row">
         <button id="btn-status" data-api="dash-status" data-method="GET">Rafraîchir le statut</button>
@@ -178,43 +201,24 @@
     </section>
 
     <!-- Récolte -->
-    <section class="card">
-      <h2>Récolte PV / CA</h2>
-      <table class="metrics">
-        <tbody>
-          <tr>
-            <td class="m-label">Dernière récolte</td>
-            <td class="m-val" id="rc-derniere">—</td>
-            <td class="m-act"></td>
-          </tr>
-          <tr>
-            <td class="m-label">Dernier PV/CA collecté<span class="m-sub" id="rc-seance"></span></td>
-            <td class="m-val" id="rc-collecte">—</td>
-            <td class="m-act"><button data-api="dash-recolte-current" data-method="POST"
-                data-confirm="Lancer la récolte de la page courante ?">Récolter</button></td>
-          </tr>
-          <tr>
-            <td class="m-label">Imports à confirmer</td>
-            <td class="m-val" id="rc-confirmer">—</td>
-            <td class="m-act"><button data-api="dash-confirm" data-method="POST"
-                data-confirm="Confirmer les imports en attente ?">Confirmer</button></td>
-          </tr>
-          <tr>
-            <td class="m-label">Échecs</td>
-            <td class="m-val" id="rc-echecs">—</td>
-            <td class="m-act"></td>
-          </tr>
-          <tr>
-            <td class="m-label">À relancer</td>
-            <td class="m-val" id="rc-relancer">—</td>
-            <td class="m-act"><button data-api="dash-retry" data-method="POST"
-                data-confirm="Relancer les items en échec ?">Relancer</button></td>
-          </tr>
-        </tbody>
-      </table>
-      <div class="archives-row">
-        <button class="link-btn" data-api="dash-recolte-archives" data-method="POST"
-                data-confirm="Relancer la récolte des archives ? Opération ponctuelle et longue.">Récolter les archives (ponctuel)</button>
+    <section class="card" id="card-recolte">
+      <h2>Récolte</h2>
+      <p class="lead">Toutes les sources déclarées dans <code>api.recolte_stats</code>.</p>
+      <div id="rc-sources"><div class="placeholder">Lecture en cours…</div></div>
+      <div class="rc-actions">
+        <p class="lead">Actions de récolte DOCSIA (PV / CA)</p>
+        <div class="row">
+          <button data-api="dash-recolte-current" data-method="POST"
+                  data-confirm="Lancer la récolte de la page courante ?">Récolter</button>
+          <button data-api="dash-confirm" data-method="POST"
+                  data-confirm="Confirmer les imports en attente ?">Confirmer les imports</button>
+          <button data-api="dash-retry" data-method="POST"
+                  data-confirm="Relancer les items en échec ?">Relancer les échecs</button>
+        </div>
+        <div>
+          <button class="link-btn" data-api="dash-recolte-archives" data-method="POST"
+                  data-confirm="Relancer la récolte des archives ? Opération ponctuelle et longue.">Récolter les archives (ponctuel)</button>
+        </div>
       </div>
     </section>
 
@@ -230,7 +234,11 @@
 
     <!-- Journal -->
     <section class="log">
-      <div id="log"><span class="empty">Aucune action pour l'instant.</span></div>
+      <div id="log">
+        <div id="log-live"></div>
+        <div id="log-err"></div>
+        <div id="log-hist"><span class="empty">Lecture du journal en cours…</span></div>
+      </div>
     </section>
 
   </div>
@@ -244,35 +252,95 @@
 
 <script>
 (function () {
-  var logEl = document.getElementById("log");
-  var firstLog = true;
+  var REFRESH_MS = 60000;      // rafraîchissement automatique
+  var FETCH_TIMEOUT_MS = 15000;
 
-  function stamp() {
-    var d = new Date();
-    var p = function (n) { return String(n).padStart(2, "0"); };
-    var date = p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear();
-    var time = p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
-    return date + " " + time;
-  }
+  var logLive = document.getElementById("log-live");
+  var logErr = document.getElementById("log-err");
+  var logHist = document.getElementById("log-hist");
+  var bannerEl = document.getElementById("banner");
+  var statusEl = document.getElementById("status");
+  var updEl = document.getElementById("upd");
+  var rcSources = document.getElementById("rc-sources");
+  var rcCard = document.getElementById("card-recolte");
+
+  // État des lectures : dernière réussite et dernière erreur par route.
+  var reads = {
+    log:     { label: "journal", lastOk: null, error: null },
+    recolte: { label: "récolte", lastOk: null, error: null }
+  };
+  var lastAllOk = null;
+  var lastAttempt = 0;
+  var inflight = false;
+  var timer = null;
+
+  function p2(n) { return String(n).padStart(2, "0"); }
+  function hms(d) { return p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds()); }
+  function dmy(d) { return p2(d.getDate()) + "/" + p2(d.getMonth() + 1) + "/" + d.getFullYear(); }
+  function stamp() { return dmy(new Date()) + " " + hms(new Date()); }
   function fmtTs(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return String(iso);
-    var p = function (n) { return String(n).padStart(2, "0"); };
-    return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear() + " " +
-           p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+    return dmy(d) + " " + hms(d);
   }
-  function log(kind, label, detail) {
-    if (firstLog) { logEl.innerHTML = ""; firstLog = false; }
-    var line = document.createElement("div");
-    line.className = "line " + kind;
-    line.innerHTML = '<time>' + stamp() + '</time><span><b>' + label + '</b>' +
-                     (detail ? ' · ' + detail : '') + '</span>';
-    logEl.prepend(line);
+  // Heure seule si aujourd'hui, sinon date et heure.
+  function when(d) {
+    if (!d) return "jamais";
+    return d.toDateString() === new Date().toDateString() ? hms(d) : dmy(d) + " " + hms(d);
   }
   function esc(s) {
-    return String(s).replace(/[&<>]/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c];
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
     });
+  }
+  function num(v) { return v == null ? "-" : esc(v); }
+
+  // Ligne d'action en direct (session courante uniquement).
+  function log(kind, label, detail) {
+    var line = document.createElement("div");
+    line.className = "line " + kind;
+    line.innerHTML = '<time>' + stamp() + '</time><span><b>' + esc(label) + '</b>' +
+                     (detail ? ' · ' + detail : '') + '</span>';
+    logLive.prepend(line);
+  }
+
+  // GET JSON. Lève une erreur lisible si HTTP en erreur, réseau coupé, délai dépassé
+  // ou réponse qui n'est pas un tableau.
+  async function getRows(url) {
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var t = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
+    var res;
+    try {
+      res = await fetch(url, {
+        headers: { "Accept": "application/json" },
+        cache: "no-store",
+        signal: ctrl ? ctrl.signal : undefined
+      });
+    } catch (e) {
+      throw new Error(e && e.name === "AbortError" ? "pas de réponse après " + (FETCH_TIMEOUT_MS / 1000) + " s"
+                                                   : "réseau injoignable");
+    } finally {
+      if (t) clearTimeout(t);
+    }
+    var txt = await res.text();
+    if (!res.ok) {
+      // Seul le message court de PostgREST est utile. Les pages d'erreur nginx (HTML)
+      // et Cloudflare (JSON avec type, URL de doc...) sont réduites au code HTTP.
+      var msg = "";
+      try {
+        var j = JSON.parse(txt);
+        if (j && typeof j.message === "string" && !j.type) msg = " · " + j.message.slice(0, 100);
+      } catch (e) {}
+      throw new Error("HTTP " + res.status + msg);
+    }
+    var data;
+    try { data = JSON.parse(txt); } catch (e) {
+      throw new Error(txt.trim().charAt(0) === "<"
+        ? "page HTML reçue au lieu des données (session Cloudflare Access expirée ? recharger la page)"
+        : "réponse illisible (pas du JSON)");
+    }
+    if (!Array.isArray(data)) throw new Error("réponse inattendue (pas une liste)");
+    return data;
   }
 
   function setStats(o) {
@@ -294,10 +362,11 @@
     var name = btn.getAttribute("data-api");
     var method = btn.getAttribute("data-method") || "POST";
     var confirmMsg = btn.getAttribute("data-confirm");
+    var label = btn.textContent.trim();
     if (confirmMsg && !window.confirm(confirmMsg)) return;
 
     btn.classList.add("busy"); btn.disabled = true;
-    log("", btn.textContent.trim(), "en cours…");
+    log("", label, "en cours…");
     try {
       var res = await fetch("/api/" + name, {
         method: method,
@@ -307,78 +376,197 @@
       var data = null;
       try { data = JSON.parse(txt); } catch (e) {}
       if (!res.ok) {
-        log("err", btn.textContent.trim(), "HTTP " + res.status + (txt ? " · " + esc(txt.slice(0,160)) : ""));
+        log("err", label, "HTTP " + res.status + (txt ? " · " + esc(txt.slice(0, 160)) : ""));
       } else {
         if (data) setStats(data.result || data);
         var msg = (data && (data.message || data.status)) ? esc(data.message || data.status) : "OK";
-        log("ok", btn.textContent.trim(), msg);
-        setTimeout(loadRecolte, 3000);
+        log("ok", label, msg);
+        setTimeout(refresh, 3000);
       }
     } catch (e) {
-      log("err", btn.textContent.trim(), "réseau injoignable (" + esc(e.message) + ")");
+      log("err", label, "réseau injoignable (" + esc(e.message) + ")");
     } finally {
       btn.classList.remove("busy"); btn.disabled = false;
     }
   }
 
+  // --- Journal ops_log ---
   async function loadLog() {
-    try {
-      var res = await fetch("/api/log?order=ts.desc&limit=50", { headers: { "Accept": "application/json" } });
-      if (!res.ok) return;
-      var rows = await res.json();
-      if (!Array.isArray(rows) || !rows.length) return;
-      if (firstLog) { logEl.innerHTML = ""; firstLog = false; }
-      rows.forEach(function (r) {
-        var kind = r.status === "ok" ? "ok" : (r.status === "error" ? "err" : "");
-        var label = (r.source ? r.source + " · " : "") + (r.action || "");
-        var detail = "";
-        if (r.detail != null) {
-          detail = (typeof r.detail === "object")
-            ? (r.detail.message || JSON.stringify(r.detail))
-            : String(r.detail);
-        }
-        var line = document.createElement("div");
-        line.className = "line " + kind;
-        line.innerHTML = '<time>' + fmtTs(r.ts) + '</time><span><b>' + esc(label) + '</b>' +
-                         (detail ? ' · ' + esc(detail) : '') + '</span>';
-        // rows triées du plus récent au plus ancien : append garde le plus récent en haut
-        logEl.appendChild(line);
-      });
-    } catch (e) { /* pas d'historique disponible : on garde le journal en direct */ }
+    var rows = await getRows("/api/log?order=ts.desc&limit=50");
+    renderLog(rows);
+    return rows;
+  }
+  function renderLog(rows) {
+    if (!rows.length) {
+      logHist.innerHTML = '<span class="empty">Journal vide : aucune ligne dans ops_log.</span>';
+      return;
+    }
+    var html = rows.map(function (r) {
+      var kind = r.status === "ok" ? "ok" : (r.status === "error" ? "err" : "");
+      var label = (r.source ? r.source + " · " : "") + (r.action || "");
+      var detail = "";
+      if (r.detail != null) {
+        detail = (typeof r.detail === "object")
+          ? (r.detail.message || JSON.stringify(r.detail))
+          : String(r.detail);
+      }
+      // rows triées du plus récent au plus ancien
+      return '<div class="line ' + kind + '"><time>' + fmtTs(r.ts) + '</time><span><b>' + esc(label) + '</b>' +
+             (detail ? ' · ' + esc(detail) : '') + '</span></div>';
+    }).join("");
+    logHist.innerHTML = html;
   }
 
-  async function loadRecolte() {
-    try {
-      var res = await fetch("/api/recolte", { headers: { "Accept": "application/json" } });
-      if (!res.ok) return;
-      var rows = await res.json();
-      if (!Array.isArray(rows) || !rows.length) return;
-      var r = null;
-      for (var i = 0; i < rows.length; i++) { if (rows[i].source_key === "pv-ca") { r = rows[i]; break; } }
-      if (!r) r = rows[0];
-      var set = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
-      set("rc-derniere", r.derniere_recolte ? fmtTs(r.derniere_recolte) : "jamais");
-      var col = (r.seance_importes == null) ? "—" : r.seance_importes;
-      var tot = (r.seance_total == null) ? "—" : r.seance_total;
-      set("rc-collecte", col + " / " + tot);
-      if (r.derniere_seance) {
-        var d = String(r.derniere_seance).slice(0, 10).split("-");
-        set("rc-seance", d.length === 3 ? ("séance du " + d[2] + "/" + d[1] + "/" + d[0]) : "");
-      } else {
-        set("rc-seance", "");
-      }
-      set("rc-confirmer", r.a_confirmer == null ? "—" : r.a_confirmer);
-      set("rc-echecs", r.en_erreur == null ? "—" : r.en_erreur);
-      set("rc-relancer", r.a_relancer == null ? "—" : r.a_relancer);
-    } catch (e) { /* métriques indisponibles */ }
+  // --- Récolte : une carte par source de api.recolte_stats ---
+  function seanceLabel(s) {
+    if (!s) return "";
+    var d = String(s).slice(0, 10).split("-");
+    return d.length === 3 ? "séance du " + d[2] + "/" + d[1] + "/" + d[0] : "";
   }
+  function renderSource(r) {
+    var run = r.dernier_run_status
+      ? '<span class="m-sub">dernier run : ' + esc(r.dernier_run_status) +
+        (r.dernier_run_at ? " le " + fmtTs(r.dernier_run_at) : "") + '</span>'
+      : "";
+    var collecte = (r.seance_importes == null ? "-" : esc(r.seance_importes)) + " / " +
+                   (r.seance_total == null ? "-" : esc(r.seance_total));
+    var label = r.label || r.source_key || "Source sans nom";
+    return '<div class="src">' +
+      '<h3>' + esc(label) + (r.source_key && r.label ? '<code>' + esc(r.source_key) + '</code>' : '') + '</h3>' +
+      '<table class="metrics"><tbody>' +
+      '<tr><td class="m-label">Dernière récolte' + run + '</td><td class="m-val">' +
+        (r.derniere_recolte ? fmtTs(r.derniere_recolte) : "jamais") + '</td></tr>' +
+      '<tr><td class="m-label">Dernière séance collectée<span class="m-sub">' + esc(seanceLabel(r.derniere_seance)) +
+        '</span></td><td class="m-val">' + collecte + '</td></tr>' +
+      '<tr><td class="m-label">Imports à confirmer</td><td class="m-val">' + num(r.a_confirmer) + '</td></tr>' +
+      '<tr><td class="m-label">Échecs</td><td class="m-val">' + num(r.en_erreur) + '</td></tr>' +
+      '<tr><td class="m-label">À relancer</td><td class="m-val">' + num(r.a_relancer) + '</td></tr>' +
+      '</tbody></table></div>';
+  }
+  async function loadRecolte() {
+    var rows = await getRows("/api/recolte");
+    renderRecolte(rows);
+    return rows;
+  }
+  function renderRecolte(rows) {
+    if (!rows.length) {
+      rcSources.innerHTML = '<div class="placeholder">Aucune source dans api.recolte_stats.</div>';
+      return;
+    }
+    rcSources.innerHTML = rows.map(renderSource).join("");
+  }
+
+  // --- Mémoire locale de la dernière lecture réussie ---
+  // Survit à un rechargement de page : après une panne, on affiche les derniers
+  // chiffres connus (grisés) et leur vraie date, pas « jamais ».
+  var STORE_KEY = "dash.derniere-lecture.v1";
+  function saveStore() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        allOk: lastAllOk ? lastAllOk.toISOString() : null,
+        log: { lastOk: reads.log.lastOk ? reads.log.lastOk.toISOString() : null, rows: reads.log.rows || null },
+        recolte: { lastOk: reads.recolte.lastOk ? reads.recolte.lastOk.toISOString() : null, rows: reads.recolte.rows || null }
+      }));
+    } catch (e) { /* stockage indisponible : on reste sur la mémoire de la session */ }
+  }
+  function loadStore() {
+    var st;
+    try { st = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { st = null; }
+    if (!st) return;
+    if (st.allOk) lastAllOk = new Date(st.allOk);
+    ["log", "recolte"].forEach(function (k) {
+      var x = st[k];
+      if (!x || !x.lastOk) return;
+      reads[k].lastOk = new Date(x.lastOk);
+      reads[k].rows = Array.isArray(x.rows) ? x.rows : null;
+    });
+    if (reads.log.rows) renderLog(reads.log.rows);
+    if (reads.recolte.rows) renderRecolte(reads.recolte.rows);
+  }
+
+  // --- Affichage de l'état des lectures ---
+  function renderStatus() {
+    var failed = Object.keys(reads).filter(function (k) { return reads[k].error; });
+    var now = new Date(lastAttempt);
+
+    if (!failed.length) {
+      statusEl.classList.remove("err");
+      updEl.textContent = "Mis à jour à " + hms(now);
+      bannerEl.hidden = true;
+      bannerEl.innerHTML = "";
+    } else {
+      statusEl.classList.add("err");
+      updEl.textContent = "Échec de lecture à " + hms(now) +
+        " · dernière lecture complète : " + when(lastAllOk);
+      bannerEl.innerHTML = "<b>Données peut-être périmées.</b> " + failed.map(function (k) {
+        var r = reads[k];
+        return "Lecture " + r.label + " impossible (" + esc(r.error) + "), dernière lecture réussie : " + when(r.lastOk) + ".";
+      }).join(" ");
+      bannerEl.hidden = false;
+    }
+
+    // Lignes en erreur en tête du journal, remplacées à chaque lecture (pas d'empilement).
+    logErr.innerHTML = failed.map(function (k) {
+      var r = reads[k];
+      return '<div class="line err"><time>' + dmy(now) + " " + hms(now) + '</time><span><b>Lecture ' +
+             esc(r.label) + ' impossible</b> · ' + esc(r.error) + '</span></div>';
+    }).join("");
+    if (reads.log.error && !reads.log.rows) {
+      logHist.innerHTML = '<span class="empty">Historique indisponible.</span>';
+    }
+
+    // Valeurs grisées tant que la lecture récolte est en échec.
+    rcCard.classList.toggle("stale", !!reads.recolte.error);
+    if (reads.recolte.error && !reads.recolte.rows) {
+      rcSources.innerHTML = '<div class="placeholder">Métriques indisponibles.</div>';
+    }
+  }
+
+  async function runRead(key, fn) {
+    try {
+      reads[key].rows = await fn();
+      reads[key].error = null;
+      reads[key].lastOk = new Date();
+    } catch (e) {
+      reads[key].error = (e && e.message) || "erreur inconnue";
+    }
+  }
+
+  async function refresh() {
+    if (inflight) return;
+    inflight = true;
+    clearTimeout(timer);
+    try {
+      await Promise.all([runRead("log", loadLog), runRead("recolte", loadRecolte)]);
+      lastAttempt = Date.now();
+      if (!reads.log.error && !reads.recolte.error) lastAllOk = new Date(lastAttempt);
+      saveStore();
+      renderStatus();
+    } finally {
+      inflight = false;
+      schedule(REFRESH_MS);
+    }
+  }
+
+  // Pas de lecture quand l'onglet est masqué.
+  function schedule(ms) {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    timer = setTimeout(refresh, ms);
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { clearTimeout(timer); return; }
+    var age = Date.now() - lastAttempt;
+    if (age >= REFRESH_MS) refresh(); else schedule(REFRESH_MS - age);
+  });
 
   document.querySelectorAll("button[data-api]").forEach(function (b) {
     b.addEventListener("click", function () { call(b); });
   });
+  document.getElementById("btn-refresh").addEventListener("click", refresh);
 
-  loadLog();
-  loadRecolte();
+  loadStore();
+  refresh();
 })();
 </script>
 </body>
