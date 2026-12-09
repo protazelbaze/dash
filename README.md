@@ -11,6 +11,7 @@ dash/
 ├── nginx.conf           statique + /api/ -> n8n, /api/log -> postgrest
 ├── html/index.html      page autonome (thème auto, sans dépendance externe)
 ├── ops_log.sql          table ops_log + vue api.ops_log + rôles (à jouer sur ubm_postgres)
+├── pilotage.sql         inventaire par couches : schéma pilotage, vues api.pilotage_*, rôle pilotage_writer
 ├── .env.example         PGRST_AUTH_PASSWORD (copier en .env)
 └── .gitignore
 ```
@@ -55,3 +56,21 @@ Exposition via cloudflared (`dash.montaigne.contact` -> `127.0.0.1:8088`) + Acce
 
 Mise à jour : `cd /opt/stacks/dash && git pull && docker compose up -d`
 (un simple `git pull` suffit si seul `html/` change ; nginx sert le statique à chaud).
+
+## Inventaire par couches (pilotage.sql)
+
+Voir `docs/inventaire-par-couches.md`. Installation ou mise à jour, idempotente :
+
+```
+cd /opt/stacks/dash && git pull
+# mot de passe du rôle des sondes : remplacer CHANGE_ME_WRITER_PILOTAGE hors dépôt,
+# ou l'ignorer ici et le poser ensuite avec ALTER ROLE pilotage_writer PASSWORD '...'
+docker exec -i ubm_postgres psql -v ON_ERROR_STOP=1 -U ubm_user -d ubm_datas < pilotage.sql
+docker restart dash_postgrest                         # cache de schéma PostgREST
+docker compose up -d --force-recreate dash            # nginx.conf est monté en fichier unique
+curl -s http://127.0.0.1:8088/api/pilotage | head -c 600
+```
+
+Une ré-exécution n'écrase pas les données déjà présentes (`on conflict do nothing`) :
+corriger un élément se fait par `UPDATE` sur `pilotage.element`.
+
