@@ -324,12 +324,21 @@
     }
     var txt = await res.text();
     if (!res.ok) {
-      // Corps HTML (page d'erreur nginx) : inutile à l'écran, on garde le code seul.
-      var body = txt && txt.trim().charAt(0) !== "<" ? " · " + txt.trim().slice(0, 120) : "";
-      throw new Error("HTTP " + res.status + body);
+      // Seul le message court de PostgREST est utile. Les pages d'erreur nginx (HTML)
+      // et Cloudflare (JSON avec type, URL de doc...) sont réduites au code HTTP.
+      var msg = "";
+      try {
+        var j = JSON.parse(txt);
+        if (j && typeof j.message === "string" && !j.type) msg = " · " + j.message.slice(0, 100);
+      } catch (e) {}
+      throw new Error("HTTP " + res.status + msg);
     }
     var data;
-    try { data = JSON.parse(txt); } catch (e) { throw new Error("réponse illisible (pas du JSON)"); }
+    try { data = JSON.parse(txt); } catch (e) {
+      throw new Error(txt.trim().charAt(0) === "<"
+        ? "page HTML reçue au lieu des données (session Cloudflare Access expirée ? recharger la page)"
+        : "réponse illisible (pas du JSON)");
+    }
     if (!Array.isArray(data)) throw new Error("réponse inattendue (pas une liste)");
     return data;
   }
@@ -384,6 +393,10 @@
   // --- Journal ops_log ---
   async function loadLog() {
     var rows = await getRows("/api/log?order=ts.desc&limit=50");
+    renderLog(rows);
+    return rows;
+  }
+  function renderLog(rows) {
     if (!rows.length) {
       logHist.innerHTML = '<span class="empty">Journal vide : aucune ligne dans ops_log.</span>';
       return;
@@ -432,11 +445,43 @@
   }
   async function loadRecolte() {
     var rows = await getRows("/api/recolte");
+    renderRecolte(rows);
+    return rows;
+  }
+  function renderRecolte(rows) {
     if (!rows.length) {
       rcSources.innerHTML = '<div class="placeholder">Aucune source dans api.recolte_stats.</div>';
       return;
     }
     rcSources.innerHTML = rows.map(renderSource).join("");
+  }
+
+  // --- Mémoire locale de la dernière lecture réussie ---
+  // Survit à un rechargement de page : après une panne, on affiche les derniers
+  // chiffres connus (grisés) et leur vraie date, pas « jamais ».
+  var STORE_KEY = "dash.derniere-lecture.v1";
+  function saveStore() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        allOk: lastAllOk ? lastAllOk.toISOString() : null,
+        log: { lastOk: reads.log.lastOk ? reads.log.lastOk.toISOString() : null, rows: reads.log.rows || null },
+        recolte: { lastOk: reads.recolte.lastOk ? reads.recolte.lastOk.toISOString() : null, rows: reads.recolte.rows || null }
+      }));
+    } catch (e) { /* stockage indisponible : on reste sur la mémoire de la session */ }
+  }
+  function loadStore() {
+    var st;
+    try { st = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { st = null; }
+    if (!st) return;
+    if (st.allOk) lastAllOk = new Date(st.allOk);
+    ["log", "recolte"].forEach(function (k) {
+      var x = st[k];
+      if (!x || !x.lastOk) return;
+      reads[k].lastOk = new Date(x.lastOk);
+      reads[k].rows = Array.isArray(x.rows) ? x.rows : null;
+    });
+    if (reads.log.rows) renderLog(reads.log.rows);
+    if (reads.recolte.rows) renderRecolte(reads.recolte.rows);
   }
 
   // --- Affichage de l'état des lectures ---
@@ -466,20 +511,20 @@
       return '<div class="line err"><time>' + dmy(now) + " " + hms(now) + '</time><span><b>Lecture ' +
              esc(r.label) + ' impossible</b> · ' + esc(r.error) + '</span></div>';
     }).join("");
-    if (reads.log.error && !reads.log.lastOk) {
+    if (reads.log.error && !reads.log.rows) {
       logHist.innerHTML = '<span class="empty">Historique indisponible.</span>';
     }
 
     // Valeurs grisées tant que la lecture récolte est en échec.
     rcCard.classList.toggle("stale", !!reads.recolte.error);
-    if (reads.recolte.error && !reads.recolte.lastOk) {
+    if (reads.recolte.error && !reads.recolte.rows) {
       rcSources.innerHTML = '<div class="placeholder">Métriques indisponibles.</div>';
     }
   }
 
   async function runRead(key, fn) {
     try {
-      await fn();
+      reads[key].rows = await fn();
       reads[key].error = null;
       reads[key].lastOk = new Date();
     } catch (e) {
@@ -495,6 +540,7 @@
       await Promise.all([runRead("log", loadLog), runRead("recolte", loadRecolte)]);
       lastAttempt = Date.now();
       if (!reads.log.error && !reads.recolte.error) lastAllOk = new Date(lastAttempt);
+      saveStore();
       renderStatus();
     } finally {
       inflight = false;
@@ -519,6 +565,7 @@
   });
   document.getElementById("btn-refresh").addEventListener("click", refresh);
 
+  loadStore();
   refresh();
 })();
 </script>
