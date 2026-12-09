@@ -1,0 +1,36 @@
+-- pilotage_sondes : configuration des sondes du workflow n8n « Sonde pilotage » (phase 3)
+-- À exécuter sur ubm_postgres, base ubm_datas, APRÈS pilotage.sql.
+-- Idempotent. Ce script est la référence de la colonne sonde : une ré-exécution
+-- remet chaque sonde listée ici à sa valeur. Pour retirer une sonde : sonde = null.
+--
+-- Types reconnus par le workflow (n8n/sonde-pilotage.js) :
+--   n8n_self       n8n répond, puisque le workflow tourne. Mesure : maintenant, ok.
+--   piste          ping Légifrance avec le credential « PISTE Légifrance UBM ».
+--   albert         GET /v1/collections?limit=1 avec le credential « Albert API Bearer Token ».
+--   http           GET {"url": "..."} ; ok si 2xx, ou si le code est dans "codes_ok": [..].
+--   recolte_stats  date de la dernière récolte de {"source_key": "..."} lue sur http://dash/api/recolte.
+--   n8n_execution  dernière exécution du workflow {"workflow_id": "..."} via l'API publique de n8n.
+-- Pour les quatre premiers (services), derniere_execution = heure du contrôle.
+-- Pour les deux derniers (processus), derniere_execution = heure de la dernière exécution réelle.
+
+begin;
+
+update pilotage.element e
+set sonde = x.sonde::jsonb
+from (values
+  ('service',   'n8n',                            '{"type":"n8n_self"}'),
+  ('service',   'API PISTE (Légifrance)',         '{"type":"piste"}'),
+  ('service',   'API Albert',                     '{"type":"albert"}'),
+  ('service',   'Metabase',                       '{"type":"http","url":"https://metabase.montaigne.contact/api/health"}'),
+  ('ingestion', 'Récolte des PV du CA',           '{"type":"recolte_stats","source_key":"pv-ca"}'),
+  ('ingestion', 'Dépôt de documents vers Albert', '{"type":"n8n_execution","workflow_id":"EQwVtiapYVjqhU5F"}')
+) as x(couche, nom, sonde)
+where e.couche = x.couche and e.nom = x.nom
+  and e.sonde is distinct from x.sonde::jsonb;
+
+-- Restent sans sonde, faute d'adresse de santé connue : Open WebUI (essaim-webui), Paperless.
+-- Exemple, une fois l'adresse vérifiée depuis le conteneur n8n :
+--   update pilotage.element set sonde = '{"type":"http","url":"http://<conteneur>:<port>/health"}'
+--   where couche = 'service' and nom = 'Paperless';
+
+commit;
